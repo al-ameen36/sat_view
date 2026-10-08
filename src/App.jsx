@@ -36,6 +36,11 @@ const save = (blob, name) => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
+const fetchWithTimeout = (url, ms) => {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  return fetch(url, { signal: ctl.signal }).finally(() => clearTimeout(t));
+};
 
 function scaleUpInto(ctx, src, dw, dh) {
   let cur = src;
@@ -104,7 +109,7 @@ function renderLayerNat(data, layer, def, stretch) {
   return nat;
 }
 
-function MapPicker({ onPolygon, goTo }) {
+function MapPicker({ onPolygon, goTo, onLocated, onLocateError }) {
   const el = useRef(null);
   const mapRef = useRef(null);
   const goToRef = useRef(null);
@@ -126,6 +131,63 @@ function MapPicker({ onPolygon, goTo }) {
         draw: { polygon: { shapeOptions: { color: '#f2c14e' } }, polyline: false, rectangle: false, circle: false, marker: false, circlemarker: false },
         edit: false,
       }));
+      // my-location button, styled to sit in the same top-left control cluster
+      const Locate = L.Control.extend({
+        options: { position: 'topleft' },
+        onAdd() {
+          const bar = L.DomUtil.create('div', 'leaflet-bar locate-control');
+          const a = L.DomUtil.create('a', 'locate-me');
+          a.href = '#';
+          a.title = 'My location';
+          a.setAttribute('role', 'button');
+          a.innerHTML =
+            '<svg viewBox="0 0 30 30" width="30" height="30" aria-hidden="true">' +
+            '<circle cx="15" cy="15" r="4.5" fill="none" stroke="#1f6e43" stroke-width="2"/>' +
+            '<circle cx="15" cy="15" r="1.5" fill="#1f6e43"/>' +
+            '<path d="M15 2v5M15 23v5M2 15h5M23 15h5" stroke="#1f6e43" stroke-width="2" stroke-linecap="round"/></svg>';
+          bar.appendChild(a);
+          let pending = false;
+          const settle = () => { pending = false; a.classList.remove('locating'); };
+          const clean = (m) => (m || '').toString().trim().replace(/\.+$/, '');
+          const ipFallback = async () => {
+            try {
+              const res = await fetchWithTimeout('https://ipinfo.io/json', 8000);
+              if (!res.ok) throw new Error(String(res.status));
+              const j = await res.json();
+              const m = /([\d.]+),([\d.-]+)/.exec(j.loc || '');
+              if (!m) throw new Error('no location data');
+              const label = [j.city, j.region].filter(Boolean).join(', ') || `lat ${m[1]}, lng ${m[2]}`;
+              if (onLocated) onLocated({ lat: +m[1], lng: +m[2], approximate: true, label });
+            } catch {
+              if (onLocateError) onLocateError('IP location lookup failed. Enter coordinates instead.');
+            }
+          };
+          L.DomEvent.disableClickPropagation(bar);
+          L.DomEvent.on(a, 'click', (ev) => {
+            L.DomEvent.preventDefault(ev);
+            if (pending) return;
+            pending = true;
+            a.classList.add('locating');
+            map.locate({ setView: true, maxZoom: 16, enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
+          });
+          map.on('locationfound', (e) => {
+            settle();
+            if (onLocated) onLocated({ lat: e.latlng.lat, lng: e.latlng.lng, approximate: false });
+          });
+          map.on('locationerror', (e) => {
+            settle();
+            const msg = clean(e.message);
+            if (/denied|not allowed/i.test(msg)) {
+              if (onLocateError) onLocateError('you denied the permission prompt. Enable location for this site.');
+              return;
+            }
+            if (onLocateError) onLocateError(`the browser's location provider returned "${msg || 'an error'}". Trying an approximate IP location…`);
+            ipFallback();
+          });
+          return bar;
+        },
+      });
+      map.addControl(new Locate());
       map.on(L.Draw.Event.CREATED, (e) => {
         group.clearLayers();
         group.addLayer(e.layer);
@@ -385,7 +447,11 @@ export default function App() {
 
   return (
     <div className="app">
-      <MapPicker onPolygon={(p) => { setPolygon(p); setScenes([]); setData(null); setStatus('Field drawn. Find scenes next.'); }} goTo={goTo} />
+      <MapPicker onPolygon={(p) => { setPolygon(p); setScenes([]); setData(null); setStatus('Field drawn. Find scenes next.'); }} goTo={goTo}
+        onLocated={(c) => { setGoTo({ lat: c.lat, lng: c.lng }); setStatus(c.approximate
+          ? `Approximate location from network IP (${c.label}) — coarse accuracy; zoom in or draw the field.`
+          : `Moved to your location (${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}) — draw the field.`); }}
+        onLocateError={(m) => setStatus(`Location unavailable — ${m}`)} />
 
       <div className="overlay">
         <div className="badge">Farm Sat Export</div>

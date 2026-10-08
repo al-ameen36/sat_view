@@ -7,6 +7,7 @@ No backend, no API key, no build-and-deploy dance — `npm run dev` and it runs.
 ## Features
 
 - **Go-to-coordinates** — type `lat, lng` and the map centers on it (Google Maps convention: latitude first).
+- **My location** — locate button in the top-left control cluster. Uses the browser's native geolocation (needs a secure context: `localhost` or HTTPS); if that's unavailable, it falls back to an **approximate network-IP lookup** (ipinfo.io, no account, shown clearly as approximate, fires only when native geolocation errors).
 - **Draw your field** — polygon tool draws directly on a satellite basemap (Esri World Imagery).
 - **Field-level cloud scoring** — scene-level `eo:cloud_cover` is a whole-tile number and misleading at field scale, so each candidate scene is scored by reading only the SCL mask over your field window. Scenes are ranked by *"% clear over your field"*, not by the tile number.
 - **Honest search results** — scenes that only partly cover your field are kept with a coverage % (tile-edge fields are no longer silently dropped); empty results probe the archive and tell you the clearest scene found and what to change.
