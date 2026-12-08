@@ -237,12 +237,15 @@ export async function makeGeoTiff(r) {
   });
 }
 
-export function makeCsv(r, maxRows = 50000) {
+export function makeCsv(r, maxRows = 50000, farm = null) {
   const names = layerNames(r);
   const total = r.valid.reduce((a, b) => a + b, 0);
   const step = Math.max(1, Math.ceil(total / maxRows));
   const inv = proj4(r.def, 'EPSG:4326');
-  const rows = [['lon', 'lat', 'x_utm', 'y_utm', ...names].join(',')];
+  const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+  const identityColumns = farm ? ['farm_id', 'farm_name', 'owner_or_manager', 'crop'] : [];
+  const identityValues = farm ? [farm.id, farm.name, farm.owner, farm.crop].map(csvCell) : [];
+  const rows = [[...identityColumns, 'lon', 'lat', 'x_utm', 'y_utm', ...names].join(',')];
   let seen = 0;
   for (let j = 0; j < r.H; j++)
     for (let i = 0; i < r.W; i++) {
@@ -250,7 +253,7 @@ export function makeCsv(r, maxRows = 50000) {
       if (!r.valid[p] || seen++ % step) continue;
       const x = r.X0 + (i + 0.5) * r.pxX, y = r.Y0 + (j + 0.5) * r.pxY;
       const [lon, lat] = inv.forward([x, y]);
-      rows.push([lon.toFixed(6), lat.toFixed(6), x.toFixed(1), y.toFixed(1),
+      rows.push([...identityValues, lon.toFixed(6), lat.toFixed(6), x.toFixed(1), y.toFixed(1),
         ...names.map((nm) => { const v = layerData(r, nm)[p]; return Number.isFinite(v) ? v.toFixed(4) : ''; })].join(','));
     }
   return rows.join('\n');
@@ -275,7 +278,7 @@ export function makeMeta(r, polygon, extra = {}) {
       ai_png:
         'uint8 RGB of one layer, faithful display rendering (no sharpening): true color = per-band 2nd-98th percentile stretch of valid pixels, gamma 0.8, saturation x1.12; index layers = documented fixed ramp/range below. Nodata pixels are transparent. Resized smoothly to <=1024 px longest edge. Suitable as VLM input as-is.',
       csv:
-        'One row per valid pixel: lon, lat, x_utm, y_utm, then geotiff_band_order columns (4 decimal places).',
+        'One row per valid pixel: farm identity columns when assigned, then lon, lat, x_utm, y_utm, and geotiff_band_order columns (4 decimal places).',
     },
     ...extra,
     polygon_lng_lat: polygon,
