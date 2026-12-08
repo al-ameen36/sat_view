@@ -11,7 +11,7 @@ No backend, no API key, no build-and-deploy dance — `npm run dev` and it runs.
 - **Farm-first map** — the full map is the default workspace; the analysis side panel appears only when you explicitly analyze a farm.
 - **Draw and identify your farm** — outline a polygon on the satellite basemap (Esri World Imagery), then add a required farm name plus optional owner/manager and crop. Dismissing the prompt leaves an unsaved draft; choosing **Analyze area** brings the prompt back before continuing.
 - **Persistent farm library** — farm boundaries and identities are stored in browser localStorage, survive reloads, and can be searched, selected, edited, analyzed, or deleted. Every farm receives a stable ID shown on the map and included in filenames, CSV rows, and metadata.
-- **Field-level cloud scoring** — scene-level `eo:cloud_cover` is a whole-tile number and misleading at field scale, so each candidate scene is scored by reading only the SCL mask over your field window. Scenes are ranked by *"% clear over your field"*, not by the tile number.
+- **Field-level cloud scoring** — scene-level `eo:cloud_cover` is a whole-tile number and misleading at field scale, so each candidate scene is scored by reading only the SCL mask over your field window. Scenes are ranked by _"% clear over your field"_, not by the tile number.
 - **Honest search results** — scenes that only partly cover your field are kept with a coverage % (tile-edge fields are no longer silently dropped); empty results probe the archive and tell you the clearest scene found and what to change.
 - **Cloud/timeout resilience** — every network read (STAC + COG range requests) has a timeout and retry, so a stalled connection can't hang the flow.
 - **Preview** — 9 layers (true color + 8 indices) with a 2–98th percentile stretch, per-layer help, stats table, click-to-zoom.
@@ -21,34 +21,34 @@ No backend, no API key, no build-and-deploy dance — `npm run dev` and it runs.
 
 1. `npm install`
 2. `npm run dev` → open the printed URL.
-3. (Optional) Enter coordinates in the *Go to* box to jump to your area.
+3. (Optional) Enter coordinates in the _Go to_ box to jump to your area.
 4. Select **Add farm**, outline the boundary, and fill in its identity details when prompted. If you dismiss the prompt, use **Add farm** or **Analyze area** on the unsaved draft to continue.
 5. Choose a saved farm on the map or in **Farms**, then select **Analyze farm** to open the analysis panel.
 6. **Find scenes** (defaults: last 90 days, max 60% tile cloud — generous on purpose; the field-level SCL score does the real filtering).
-7. Pick a date from the dropdown (shows *% clear over field* + coverage), then **Get imagery**.
+7. Pick a date from the dropdown (shows _% clear over field_ + coverage), then **Get imagery**.
 8. Preview layers; **AI-ready PNG + meta**, **PNG**, **GeoTIFF**, **CSV**, or **Metadata JSON** to export.
 
 ## Data & sources
 
 - Sentinel-2 L2A (surface reflectance) via the STAC catalog at [Earth Search on AWS (Element 84)](https://earth-search.aws.element84.com/), COGs streamed directly from `sentinel-cogs` S3.
 - True color: B04/B03/B02 · NDVI/EVI/SAVI/NBR/NDMI/NDWI/BSI/ClayRatio from B02–B12.
-- Bands are read windowed over the field only (no full-tile downloads). SCL is read with *nearest* resampling — it's a categorical mask, so bilinear would invent class codes.
+- Bands are read windowed over the field only (no full-tile downloads). SCL is read with _nearest_ resampling — it's a categorical mask, so bilinear would invent class codes.
 
 ## Exports
 
-| Export | Contents |
-| --- | --- |
+| Export                  | Contents                                                                                                                                                                                                                                            |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **AI-ready PNG + meta** | The current layer, smooth-resampled to ≤1024 px and capped at 8× native size (tiny fields don't get fake interpolated pixels). Auto-downloads `*_meta.json` describing the normalization recipe so a model (VLM/etc.) knows exactly how to read it. |
-| **PNG of this layer** | The current layer at native resolution. |
-| **GeoTIFF, all bands** | Float32 surface reflectance (0–1, band offset applied for ≥2022-01-25 scenes), nodata `-9999`, UTM projection. |
-| **Pixel table CSV** | Farm ID, name, owner/manager, and crop, followed by one row per valid pixel: lon, lat, x/y UTM, then all bands/indices. |
-| **Metadata JSON** | Farm identity, scene id/date, cloud %, CRS, pixel size, band order, index means, and per-export normalization recipes. |
+| **PNG of this layer**   | The current layer at native resolution.                                                                                                                                                                                                             |
+| **GeoTIFF, all bands**  | Float32 surface reflectance (0–1, band offset applied for ≥2022-01-25 scenes), nodata `-9999`, UTM projection.                                                                                                                                      |
+| **Pixel table CSV**     | Farm ID, name, owner/manager, and crop, followed by one row per valid pixel: lon, lat, x/y UTM, then all bands/indices.                                                                                                                             |
+| **Metadata JSON**       | Farm identity, scene id/date, cloud %, CRS, pixel size, band order, index means, and per-export normalization recipes.                                                                                                                              |
 
 Pixel masking: any pixel outside the polygon or flagged by SCL as nodata / saturated / shadow / cloud / cirrus / snow is transparent in images and `-9999`/blank in data exports.
 
 ## Limitations
 
-- **Resolution ceiling is 10 m/px** — the physical limit of Sentinel-2. A 560×330 m field is genuinely ~56×33 pixels; sharper look needs higher-res (paid) sources. The preview offers a *smooth* (photo-like) and a *crisp* (per-pixel) way to read that real data; the AI export never fabricates detail.
+- **Resolution ceiling is 10 m/px** — the physical limit of Sentinel-2. A 560×330 m field is genuinely ~56×33 pixels; sharper look needs higher-res (paid) sources. The preview offers a _smooth_ (photo-like) and a _crisp_ (per-pixel) way to read that real data; the AI export never fabricates detail.
 - Scene count over a small window can be low in cloudy seasons — that's the archive, not the app.
 - Basemap is Esri World Imagery (view-only); all exported data is ESA/Copernicus Sentinel-2.
 - Farm records are local to the current browser and device, not synced to an account or cloud backup. Unsaved drafts and downloaded imagery are session-only.
@@ -56,10 +56,13 @@ Pixel masking: any pixel outside the polygon or flagged by SCL as nodata / satur
 ## Scripts
 
 ```bash
-npm run dev    # local dev server
-npm run build  # production build to dist/
+npm run dev        # local dev server
+npm run typecheck  # strict TypeScript validation
+npm run format     # format the project with Prettier
+npm run format:check # check formatting without writing files
+npm run build      # typecheck + production build to dist/
 ```
 
 ## Tech
 
-Vite · React 18 · Leaflet + leaflet-draw · geotiff.js · proj4. Data sources: ESA/Copernicus via AWS Earth Search and STAC.
+TypeScript (strict) · Vite · React 18 · Leaflet + leaflet-draw · geotiff.js · proj4. Data sources: ESA/Copernicus via AWS Earth Search and STAC.
