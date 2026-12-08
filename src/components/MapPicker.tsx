@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import 'leaflet-draw/dist/leaflet.draw.css';
-import type { Coordinates, DraftFarm, Farm, LngLat } from '../types';
+import type { Coordinates, DraftFarm, Farm, LngLat, ScreenPoint } from '../types';
 
 interface MapPickerProps {
   farms: Farm[];
@@ -12,6 +12,7 @@ interface MapPickerProps {
   drawRequest: number;
   onPolygon: (polygon: LngLat[]) => void;
   onSelectFarm: (id: string) => void;
+  onFarmContextMenu: (id: string, point: ScreenPoint) => void;
   goTo: Coordinates | null;
 }
 
@@ -60,6 +61,7 @@ export default function MapPicker({
   drawRequest,
   onPolygon,
   onSelectFarm,
+  onFarmContextMenu,
   goTo,
 }: MapPickerProps) {
   const el = useRef<HTMLDivElement>(null);
@@ -72,12 +74,14 @@ export default function MapPicker({
   const goToRef = useRef(goTo);
   const onPolygonRef = useRef(onPolygon);
   const onSelectFarmRef = useRef(onSelectFarm);
+  const onFarmContextMenuRef = useRef(onFarmContextMenu);
   const drawRequestRef = useRef(drawRequest);
   const syncMapRef = useRef<(() => void) | null>(null);
 
   goToRef.current = goTo;
   onPolygonRef.current = onPolygon;
   onSelectFarmRef.current = onSelectFarm;
+  onFarmContextMenuRef.current = onFarmContextMenu;
 
   syncMapRef.current = () => {
     const savedGroup = savedGroupRef.current;
@@ -93,6 +97,13 @@ export default function MapPicker({
         layer = L.polygon(toLatLngs(farm.polygon), farmStyle(selected));
         layer.bindTooltip(farmTooltip(farm), tooltipOptions);
         layer.on('click', () => onSelectFarmRef.current(farm.id));
+        layer.on('contextmenu', (event: L.LeafletMouseEvent) => {
+          L.DomEvent.preventDefault(event.originalEvent);
+          onFarmContextMenuRef.current(farm.id, {
+            x: event.originalEvent.clientX,
+            y: event.originalEvent.clientY,
+          });
+        });
         savedLayersRef.current.set(farm.id, layer);
         savedGroup.addLayer(layer);
       } else {

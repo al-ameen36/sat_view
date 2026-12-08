@@ -482,6 +482,99 @@ button:disabled {
   color: var(--muted);
 }
 
+/* Farm context menu */
+.farm-context-menu {
+  position: fixed;
+  z-index: 2000;
+  min-width: 220px;
+  padding: 6px;
+  color: var(--text);
+  background: rgba(20, 26, 22, 0.98);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(18px);
+  animation: enter 120ms var(--ease);
+}
+.farm-context-menu > button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 10px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+}
+.farm-context-menu > button:hover,
+.farm-context-menu > button:focus-visible {
+  color: var(--text);
+  background: var(--surface-soft);
+}
+.farm-context-menu > button.context-delete-action {
+  color: var(--error);
+}
+.context-menu-farm {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.context-menu-farm strong {
+  overflow: hidden;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.context-menu-farm span {
+  color: var(--accent);
+  font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  font-size: 8px;
+}
+.context-menu-separator {
+  height: 1px;
+  margin: 5px 4px;
+  background: var(--line);
+}
+.context-delete-confirmation {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px;
+}
+.context-delete-confirmation > strong {
+  color: var(--error);
+  font-size: 12px;
+}
+.context-delete-confirmation > span {
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.45;
+}
+.context-delete-confirmation > div {
+  display: flex;
+  gap: 6px;
+  margin-top: 5px;
+}
+.context-delete-confirmation button {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 8px;
+  font-size: 9px;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
 /* Conditional analysis panel */
 .analysis-panel-header {
   display: flex;
@@ -536,6 +629,66 @@ button:disabled {
 }
 
 /* Farm dialogs */
+.card-delete-action {
+  color: var(--subtle);
+}
+.card-delete-action:hover {
+  color: var(--error);
+  background: var(--error-soft);
+}
+.farm-modal-delete {
+  margin-right: auto;
+}
+.delete-farm-dialog {
+  width: min(440px, calc(100vw - 32px));
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid rgba(242, 163, 148, 0.22);
+  border-radius: 14px;
+  box-shadow: 0 35px 100px rgba(0, 0, 0, 0.55);
+}
+.delete-farm-dialog[open] {
+  animation: dialog-enter 200ms var(--ease);
+}
+.delete-farm-dialog::backdrop {
+  background: rgba(4, 8, 5, 0.8);
+  backdrop-filter: blur(7px);
+}
+.delete-dialog-symbol {
+  color: var(--error);
+  background: var(--error-soft);
+  border-color: rgba(242, 163, 148, 0.2);
+}
+.delete-farm-body {
+  padding: 20px 21px;
+}
+.delete-farm-body p {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.delete-farm-body p:last-child {
+  margin-bottom: 0;
+  color: var(--subtle);
+  font-size: 10px;
+}
+.delete-farm-body strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.delete-farm-body > span {
+  display: block;
+  margin: -5px 0 15px;
+  color: var(--accent);
+  font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  font-size: 9px;
+}
 .farm-form-dialog,
 .farm-library-dialog {
   max-width: none;
@@ -2238,6 +2391,13 @@ input[type='number']::-webkit-outer-spin-button {
     bottom: 14px;
     left: 12px;
     width: calc(100% - 24px);
+  }
+  .farm-context-menu {
+    top: auto !important;
+    right: 12px;
+    bottom: 12px;
+    left: 12px !important;
+    min-width: 0;
   }
   .farm-form-dialog {
     width: calc(100vw - 20px);

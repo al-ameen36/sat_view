@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Check, Sprout, X } from 'lucide-react';
+import { Check, Sprout, Trash2, X } from 'lucide-react';
 import type { FarmDetails, FarmDialogState } from '../types';
 
 interface FarmFormDialogProps {
   dialog: FarmDialogState | null;
   onSave: (details: FarmDetails) => void;
+  onDelete: () => void;
   onClose: () => void;
 }
 
-export default function FarmFormDialog({ dialog, onSave, onClose }: FarmFormDialogProps) {
+export default function FarmFormDialog({ dialog, onSave, onDelete, onClose }: FarmFormDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
@@ -155,6 +156,16 @@ export default function FarmFormDialog({ dialog, onSave, onClose }: FarmFormDial
         </div>
 
         <footer className="dialog-actions">
+          {editing && (
+            <button
+              type="button"
+              className="button danger-button farm-modal-delete"
+              onClick={onDelete}
+            >
+              <Trash2 size={16} />
+              Delete farm
+            </button>
+          )}
           <button type="button" className="button secondary-action" onClick={onClose}>
             {dialog?.intent === 'analyze' ? 'Not now' : 'Cancel'}
           </button>

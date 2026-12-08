@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pencil, Satellite, ScanLine, Sprout } from 'lucide-react';
+import { Pencil, Satellite, ScanLine, Sprout, Trash2 } from 'lucide-react';
 import {
   searchScenes,
   probeClearest,
@@ -17,6 +17,8 @@ import FarmFormDialog from './components/FarmFormDialog';
 import FarmLibraryDialog from './components/FarmLibraryDialog';
 import AnalysisPanel from './components/AnalysisPanel';
 import PreviewDialog from './components/PreviewDialog';
+import FarmContextMenu from './components/FarmContextMenu';
+import DeleteFarmDialog from './components/DeleteFarmDialog';
 import type {
   Bbox,
   ChannelStretch,
@@ -33,6 +35,7 @@ import type {
   RampName,
   SceneData,
   SceneItem,
+  ScreenPoint,
 } from './types';
 
 const RAMPS: Record<RampName, string[]> = {
@@ -201,7 +204,11 @@ export default function App() {
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const [draft, setDraft] = useState<DraftFarm | null>(null);
   const [farmDialog, setFarmDialog] = useState<FarmDialogState | null>(null);
+  const [deleteCandidate, setDeleteCandidate] = useState<Farm | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ farmId: string; point: ScreenPoint } | null>(
+    null,
+  );
   const [drawRequest, setDrawRequest] = useState(0);
   const [goTo, setGoTo] = useState<Coordinates | null>(null);
   const [coordsText, setCoordsText] = useState('');
@@ -224,6 +231,7 @@ export default function App() {
 
   const selectedFarm = farms.find((farm) => farm.id === selectedFarmId) || null;
   const analysisFarm = farms.find((farm) => farm.id === analysisFarmId) || null;
+  const contextFarm = farms.find((farm) => farm.id === contextMenu?.farmId) || null;
   const farm = analysisFarm;
   const polygon = analysisFarm?.polygon || null;
 
@@ -326,6 +334,7 @@ export default function App() {
   }
 
   function openAnalysis(nextFarm: Farm) {
+    setContextMenu(null);
     resetAnalysis();
     setSelectedFarmId(nextFarm.id);
     setAnalysisFarmId(nextFarm.id);
@@ -335,6 +344,7 @@ export default function App() {
   }
 
   function startDrawing() {
+    setContextMenu(null);
     if (draft && !window.confirm('Replace the current unsaved area with a new drawing?')) return;
     if (analysisOpen) closeAnalysis();
     setLibraryOpen(false);
@@ -357,11 +367,13 @@ export default function App() {
   }
 
   function selectFarm(id: string) {
+    setContextMenu(null);
     if (analysisOpen && id !== analysisFarmId) closeAnalysis();
     setSelectedFarmId(id);
   }
 
   function editFarm(nextFarm: Farm) {
+    setContextMenu(null);
     setLibraryOpen(false);
     setFarmDialog({ mode: 'edit', farm: nextFarm, intent: 'edit' });
   }
@@ -384,6 +396,8 @@ export default function App() {
   }
 
   function removeFarm(nextFarm: Farm) {
+    setDeleteCandidate(null);
+    setContextMenu(null);
     deleteFarm(nextFarm.id);
     if (analysisFarmId === nextFarm.id) closeAnalysis();
     if (selectedFarmId === nextFarm.id) setSelectedFarmId(null);
@@ -686,6 +700,7 @@ export default function App() {
             drawRequest={drawRequest}
             onPolygon={handlePolygon}
             onSelectFarm={selectFarm}
+            onFarmContextMenu={(farmId, point) => setContextMenu({ farmId, point })}
             goTo={goTo}
           />
           <MapToolbar
@@ -695,7 +710,10 @@ export default function App() {
             onLocate={locateMe}
             locating={locating}
             farmCount={farms.length}
-            onOpenFarms={() => setLibraryOpen(true)}
+            onOpenFarms={() => {
+              setContextMenu(null);
+              setLibraryOpen(true);
+            }}
             onAddFarm={startDrawing}
             draft={draft}
             onAddDraft={() => {
@@ -738,6 +756,14 @@ export default function App() {
               <button className="button primary" onClick={() => openAnalysis(selectedFarm)}>
                 <ScanLine size={15} />
                 Analyze farm
+              </button>
+              <button
+                className="icon-button card-delete-action"
+                onClick={() => setDeleteCandidate(selectedFarm)}
+                aria-label={`Delete ${selectedFarm.name}`}
+                title="Delete farm"
+              >
+                <Trash2 size={16} />
               </button>
             </div>
           )}
@@ -800,6 +826,17 @@ export default function App() {
           }
         />
       )}
+      {contextFarm && contextMenu && (
+        <FarmContextMenu
+          farm={contextFarm}
+          x={contextMenu.point.x}
+          y={contextMenu.point.y}
+          onAnalyze={() => openAnalysis(contextFarm)}
+          onEdit={() => editFarm(contextFarm)}
+          onDelete={() => removeFarm(contextFarm)}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
       <FarmLibraryDialog
         open={libraryOpen}
         farms={farms}
@@ -814,7 +851,21 @@ export default function App() {
         onAdd={startDrawing}
         onClose={() => setLibraryOpen(false)}
       />
-      <FarmFormDialog dialog={farmDialog} onSave={saveFarm} onClose={() => setFarmDialog(null)} />
+      <FarmFormDialog
+        dialog={farmDialog}
+        onSave={saveFarm}
+        onDelete={() => {
+          if (farmDialog?.mode === 'edit') setDeleteCandidate(farmDialog.farm);
+        }}
+        onClose={() => setFarmDialog(null)}
+      />
+      <DeleteFarmDialog
+        farm={deleteCandidate}
+        onConfirm={() => {
+          if (deleteCandidate) removeFarm(deleteCandidate);
+        }}
+        onClose={() => setDeleteCandidate(null)}
+      />
     </div>
   );
 }

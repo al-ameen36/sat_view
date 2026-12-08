@@ -24,6 +24,11 @@ export interface Coordinates {
   lng: number;
 }
 
+export interface ScreenPoint {
+  x: number;
+  y: number;
+}
+
 export interface SceneAsset {
   href: string;
 }
