@@ -9,15 +9,43 @@ export interface Farm {
   owner: string;
   crop: string;
   polygon: LngLat[];
+  groupId: string | null;
+  color: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export type FarmDetails = Pick<Farm, 'name' | 'owner' | 'crop'>;
-export type DraftFarm = Pick<Farm, 'id' | 'polygon'>;
+export interface FarmGroup {
+  id: string;
+  name: string;
+  color: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FarmDetails {
+  name: string;
+  owner: string;
+  crop: string;
+  groupId: string | null;
+  color: string | null;
+}
+
+export interface FarmGroupDetails {
+  name: string;
+  color: string | null;
+}
+
+export type GroupFilter = string;
+
 export type FarmDialogState =
   | { mode: 'add'; farm: DraftFarm; intent: 'add' | 'analyze' }
   | { mode: 'edit'; farm: Farm; intent: 'edit' };
+
+export type GroupDialogState =
+  { mode: 'add'; assignTo: string[] | null } | { mode: 'edit'; group: FarmGroup };
+
+export type DraftFarm = Pick<Farm, 'id' | 'polygon'>;
 
 export interface Coordinates {
   lat: number;

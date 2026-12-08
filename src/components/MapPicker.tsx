@@ -2,16 +2,23 @@ import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import 'leaflet-draw/dist/leaflet.draw.css';
-import type { Coordinates, DraftFarm, Farm, LngLat, ScreenPoint } from '../types';
+import { resolveFarmColor } from '../groups';
+import type { Coordinates, DraftFarm, Farm, FarmGroup, LngLat, ScreenPoint } from '../types';
 
 interface MapPickerProps {
   farms: Farm[];
+  groups: FarmGroup[];
   draft: DraftFarm | null;
   selectedFarmId: string | null;
+  bulkSelectedIds: ReadonlySet<string>;
+  selectionMode: boolean;
   analysisOpen: boolean;
+  filterKey: string;
   drawRequest: number;
   onPolygon: (polygon: LngLat[]) => void;
   onSelectFarm: (id: string) => void;
+  onToggleFarm: (id: string) => void;
+  onClearSelection: () => void;
   onFarmContextMenu: (id: string, point: ScreenPoint) => void;
   goTo: Coordinates | null;
 }
@@ -32,35 +39,61 @@ const HTML_ESCAPES: Record<string, string> = {
 };
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (character) => HTML_ESCAPES[character]);
-const farmTooltip = (farm: Farm) =>
-  `<strong>${escapeHtml(farm.name.trim())}</strong><span>${escapeHtml(farm.id)}</span>`;
+const farmTooltip = (farm: Farm, group: FarmGroup | null, color: string) => {
+  const groupLine = group
+    ? `<span class="farm-map-group"><i style="background:${color}"></i>${escapeHtml(group.name)}</span>`
+    : '';
+  return `<strong>${escapeHtml(farm.name.trim())}</strong><span>${escapeHtml(farm.id)}</span>${groupLine}`;
+};
 const draftTooltip = (draft: DraftFarm) =>
   `<strong>Unsaved area</strong><span>${escapeHtml(draft.id)}</span>`;
 const toLatLngs = (polygon: LngLat[]): L.LatLngExpression[] =>
   polygon.map(([lng, lat]) => [lat, lng]);
-const farmStyle = (selected: boolean): L.PolylineOptions =>
-  selected
-    ? {
-        color: '#c9ef7c',
-        weight: 3,
-        fillColor: '#c9ef7c',
-        fillOpacity: 0.16,
-      }
-    : {
-        color: '#f2c96d',
-        weight: 2,
-        fillColor: '#f2c96d',
-        fillOpacity: 0.1,
-      };
+const farmStyle = (color: string, mode: 'idle' | 'selected' | 'bulk'): L.PolylineOptions => {
+  if (mode === 'selected') {
+    return {
+      color: '#f7fbf4',
+      weight: 4,
+      opacity: 1,
+      fillColor: color,
+      fillOpacity: 0.24,
+      bubblingMouseEvents: false,
+    };
+  }
+  if (mode === 'bulk') {
+    return {
+      color: '#f7fbf4',
+      weight: 3,
+      opacity: 1,
+      dashArray: '9 5',
+      fillColor: color,
+      fillOpacity: 0.3,
+      bubblingMouseEvents: false,
+    };
+  }
+  return {
+    color,
+    weight: 2,
+    fillColor: color,
+    fillOpacity: 0.1,
+    bubblingMouseEvents: false,
+  };
+};
 
 export default function MapPicker({
   farms,
+  groups,
   draft,
   selectedFarmId,
+  bulkSelectedIds,
+  selectionMode,
   analysisOpen,
+  filterKey,
   drawRequest,
   onPolygon,
   onSelectFarm,
+  onToggleFarm,
+  onClearSelection,
   onFarmContextMenu,
   goTo,
 }: MapPickerProps) {
@@ -74,29 +107,46 @@ export default function MapPicker({
   const goToRef = useRef(goTo);
   const onPolygonRef = useRef(onPolygon);
   const onSelectFarmRef = useRef(onSelectFarm);
+  const onToggleFarmRef = useRef(onToggleFarm);
+  const onClearSelectionRef = useRef(onClearSelection);
   const onFarmContextMenuRef = useRef(onFarmContextMenu);
+  const selectionModeRef = useRef(selectionMode);
   const drawRequestRef = useRef(drawRequest);
+  const filterKeyRef = useRef(filterKey);
   const syncMapRef = useRef<(() => void) | null>(null);
 
   goToRef.current = goTo;
   onPolygonRef.current = onPolygon;
   onSelectFarmRef.current = onSelectFarm;
+  onToggleFarmRef.current = onToggleFarm;
+  onClearSelectionRef.current = onClearSelection;
   onFarmContextMenuRef.current = onFarmContextMenu;
+  selectionModeRef.current = selectionMode;
 
   syncMapRef.current = () => {
     const savedGroup = savedGroupRef.current;
     const draftGroup = draftGroupRef.current;
     if (!savedGroup || !draftGroup) return;
 
+    const groupById = new Map(groups.map((group) => [group.id, group]));
     const seen = new Set<string>();
     farms.forEach((farm) => {
       seen.add(farm.id);
+      const group = farm.groupId ? (groupById.get(farm.groupId) ?? null) : null;
+      const color = resolveFarmColor(farm, group);
       const selected = farm.id === selectedFarmId;
+      const bulkSelected = bulkSelectedIds.has(farm.id);
+      const mode = selected ? 'selected' : bulkSelected ? 'bulk' : 'idle';
       let layer = savedLayersRef.current.get(farm.id);
       if (!layer) {
-        layer = L.polygon(toLatLngs(farm.polygon), farmStyle(selected));
-        layer.bindTooltip(farmTooltip(farm), tooltipOptions);
-        layer.on('click', () => onSelectFarmRef.current(farm.id));
+        layer = L.polygon(toLatLngs(farm.polygon), farmStyle(color, mode));
+        layer.bindTooltip(farmTooltip(farm, group, color), tooltipOptions);
+        layer.on('click', (event: L.LeafletMouseEvent) => {
+          const additive =
+            selectionModeRef.current || event.originalEvent.ctrlKey || event.originalEvent.metaKey;
+          if (additive) onToggleFarmRef.current(farm.id);
+          else onSelectFarmRef.current(farm.id);
+        });
         layer.on('contextmenu', (event: L.LeafletMouseEvent) => {
           L.DomEvent.preventDefault(event.originalEvent);
           onFarmContextMenuRef.current(farm.id, {
@@ -108,10 +158,10 @@ export default function MapPicker({
         savedGroup.addLayer(layer);
       } else {
         layer.setLatLngs(toLatLngs(farm.polygon));
-        layer.setStyle(farmStyle(selected));
-        layer.setTooltipContent(farmTooltip(farm));
+        layer.setStyle(farmStyle(color, mode));
+        layer.setTooltipContent(farmTooltip(farm, group, color));
       }
-      if (selected) layer.bringToFront();
+      if (selected || bulkSelected) layer.bringToFront();
     });
     savedLayersRef.current.forEach((layer, id) => {
       if (!seen.has(id)) {
@@ -176,6 +226,7 @@ export default function MapPicker({
       syncMapRef.current?.();
       if (drawRequestRef.current > 0) drawHandlerRef.current.enable();
 
+      map.on('click', () => onClearSelectionRef.current());
       map.on(L.Draw.Event.CREATED, (event: L.LeafletEvent) => {
         const layer = (event as L.DrawEvents.Created).layer as L.Polygon;
         const points = layer.getLatLngs()[0] as L.LatLng[];
@@ -201,12 +252,29 @@ export default function MapPicker({
 
   useEffect(() => {
     syncMapRef.current?.();
-  }, [farms, draft, selectedFarmId]);
+  }, [farms, groups, draft, selectedFarmId, bulkSelectedIds]);
 
   useEffect(() => {
     drawRequestRef.current = drawRequest;
     if (drawRequest > 0) drawHandlerRef.current?.enable();
   }, [drawRequest]);
+
+  useEffect(() => {
+    el.current?.classList.toggle('selecting-farms', selectionMode);
+  }, [selectionMode]);
+
+  useEffect(() => {
+    if (filterKeyRef.current === filterKey) return;
+    filterKeyRef.current = filterKey;
+    const map = mapRef.current;
+    if (!map) return;
+    const points = farms.flatMap((farm) => toLatLngs(farm.polygon));
+    if (!points.length) return;
+    const bounds = L.latLngBounds(points);
+    if (!bounds.isValid()) return;
+    map.invalidateSize();
+    map.fitBounds(bounds, { padding: [72, 72], maxZoom: 16 });
+  }, [filterKey, farms]);
 
   useEffect(() => {
     if (!selectedFarmId || !mapRef.current) return;

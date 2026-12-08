@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pencil, ScanLine, Trash2, X } from 'lucide-react';
-import type { Farm } from '../types';
+import type { Farm, FarmGroup } from '../types';
 
 interface FarmContextMenuProps {
   farm: Farm;
+  group: FarmGroup | null;
   x: number;
   y: number;
   onAnalyze: () => void;
@@ -14,6 +15,7 @@ interface FarmContextMenuProps {
 
 export default function FarmContextMenu({
   farm,
+  group,
   x,
   y,
   onAnalyze,
@@ -111,7 +113,10 @@ export default function FarmContextMenu({
         <>
           <div className="context-menu-farm">
             <strong>{farm.name}</strong>
-            <span>{farm.id}</span>
+            <span>
+              {farm.id}
+              {group ? ` · ${group.name}` : ''}
+            </span>
           </div>
           <button role="menuitem" onClick={onAnalyze}>
             <ScanLine size={16} />

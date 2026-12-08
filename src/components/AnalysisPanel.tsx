@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Dispatch, SetStateAction } from 'react';
-import type { Farm, LngLat, SceneData, SceneItem } from '../types';
+import type { Farm, FarmGroup, LngLat, SceneData, SceneItem } from '../types';
 import type { SatelliteSource } from '../sources';
 
 interface StepHeadingProps {
@@ -42,6 +42,8 @@ function StepHeading({ id, number, title, subtitle, active, complete }: StepHead
 
 interface AnalysisPanelProps {
   farm: Farm;
+  group: FarmGroup | null;
+  color: string;
   source: SatelliteSource;
   polygon: LngLat[] | null;
   days: number;
@@ -64,6 +66,8 @@ interface AnalysisPanelProps {
 
 export default function AnalysisPanel({
   farm,
+  group,
+  color,
   source,
   polygon,
   days,
@@ -98,7 +102,13 @@ export default function AnalysisPanel({
           <div>
             <code>{farm.id}</code>
             <span>
-              {[farm.crop, farm.owner].filter(Boolean).join(' · ') || 'Farm details not provided'}
+              <span
+                className="group-color-dot"
+                style={{ backgroundColor: color }}
+                aria-hidden="true"
+              />
+              {[group?.name, farm.crop, farm.owner].filter(Boolean).join(' · ') ||
+                'Farm details not provided'}
             </span>
           </div>
         </div>

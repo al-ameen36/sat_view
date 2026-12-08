@@ -1,31 +1,45 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Check, Sprout, Trash2, X } from 'lucide-react';
-import type { FarmDetails, FarmDialogState } from '../types';
+import { Check, ChevronDown, Sprout, Trash2, X } from 'lucide-react';
+import { DEFAULT_FARM_COLOR } from '../groups';
+import type { FarmDetails, FarmDialogState, FarmGroup } from '../types';
+import ColorPicker from './ColorPicker';
 
 interface FarmFormDialogProps {
   dialog: FarmDialogState | null;
+  groups: FarmGroup[];
   onSave: (details: FarmDetails) => void;
   onDelete: () => void;
   onClose: () => void;
 }
 
-export default function FarmFormDialog({ dialog, onSave, onDelete, onClose }: FarmFormDialogProps) {
+export default function FarmFormDialog({
+  dialog,
+  groups,
+  onSave,
+  onDelete,
+  onClose,
+}: FarmFormDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
   const [name, setName] = useState('');
   const [owner, setOwner] = useState('');
   const [crop, setCrop] = useState('');
+  const [groupId, setGroupId] = useState<string | null>(null);
+  const [color, setColor] = useState<string | null>(null);
   const [error, setError] = useState('');
   const open = Boolean(dialog);
   const editing = dialog?.mode === 'edit';
+  const selectedGroup = groups.find((group) => group.id === groupId) ?? null;
 
   useEffect(() => {
     if (!dialog) return;
     setName('name' in dialog.farm ? dialog.farm.name : '');
     setOwner('owner' in dialog.farm ? dialog.farm.owner : '');
     setCrop('crop' in dialog.farm ? dialog.farm.crop : '');
+    setGroupId('groupId' in dialog.farm ? dialog.farm.groupId : null);
+    setColor('color' in dialog.farm ? dialog.farm.color : null);
     setError('');
   }, [dialog]);
 
@@ -49,7 +63,13 @@ export default function FarmFormDialog({ dialog, onSave, onDelete, onClose }: Fa
       nameRef.current?.focus();
       return;
     }
-    onSave({ name: name.trim(), owner: owner.trim(), crop: crop.trim() });
+    onSave({
+      name: name.trim(),
+      owner: owner.trim(),
+      crop: crop.trim(),
+      groupId,
+      color,
+    });
   }
 
   return (
@@ -149,6 +169,65 @@ export default function FarmFormDialog({ dialog, onSave, onDelete, onClose }: Fa
                 onChange={(event) => setCrop(event.target.value)}
               />
             </div>
+          </div>
+          <div className="field-group">
+            <label htmlFor="farm-form-group">
+              Group <span>Optional</span>
+            </label>
+            <div className="select-wrap">
+              <select
+                id="farm-form-group"
+                value={groupId ?? ''}
+                onChange={(event) => setGroupId(event.target.value || null)}
+              >
+                <option value="">No group</option>
+                {groups.map((group) => (
+                  <option key={group.id} value={group.id}>
+                    {group.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={16} aria-hidden="true" />
+            </div>
+            <span className="field-hint group-field-hint">
+              <span
+                className={`group-color-dot${selectedGroup?.color ? '' : ' no-color'}`}
+                style={selectedGroup?.color ? { backgroundColor: selectedGroup.color } : undefined}
+                aria-hidden="true"
+              />
+              {selectedGroup
+                ? selectedGroup.color
+                  ? `${selectedGroup.name} paints members ${selectedGroup.color.toUpperCase()} unless overridden below.`
+                  : `${selectedGroup.name} has no color; members use their own or the default amber.`
+                : groups.length
+                  ? 'A group is optional and can be changed at any time.'
+                  : 'Create a group from the farm library to organize related farms.'}
+            </span>
+          </div>
+          <div className="field-group">
+            <label>
+              Farm color <span>Optional</span>
+            </label>
+            <ColorPicker
+              idPrefix="farm-color"
+              value={color}
+              onChange={setColor}
+              noneLabel={
+                selectedGroup?.color ? `Inherit ${selectedGroup.name} color` : 'Use default amber'
+              }
+              previewColor={selectedGroup?.color ?? DEFAULT_FARM_COLOR}
+              description={
+                selectedGroup
+                  ? color
+                    ? `Overrides ${selectedGroup.name} on the map.`
+                    : selectedGroup.color
+                      ? `Inherited from ${selectedGroup.name}.`
+                      : `${selectedGroup.name} has no color, so the default amber is used.`
+                  : color
+                    ? 'Used on the map and in this farm’s identity.'
+                    : 'The default amber is used.'
+              }
+            />
           </div>
           <p className="form-footnote">
             The farm record is saved on this device and included in every related export.

@@ -1,3 +1,4 @@
+import { normalizeHexColor } from './groups';
 import type { Farm, LngLat } from './types';
 
 export const createFarmId = (): string => {
@@ -45,6 +46,8 @@ export function parseStoredFarms(value: unknown): Farm[] {
       owner: typeof farm.owner === 'string' ? farm.owner : '',
       crop: typeof farm.crop === 'string' ? farm.crop : '',
       polygon: farm.polygon.map(([lng, lat]) => [lng, lat]),
+      groupId: typeof farm.groupId === 'string' && farm.groupId.trim() ? farm.groupId : null,
+      color: normalizeHexColor(farm.color),
       createdAt: farm.createdAt || new Date().toISOString(),
       updatedAt: farm.updatedAt || farm.createdAt || new Date().toISOString(),
     });

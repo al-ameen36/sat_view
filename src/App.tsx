@@ -10,11 +10,22 @@ import {
   makeMeta,
 } from './satellite';
 import { createFarmId, slugify } from './farms';
+import {
+  ALL_GROUPS,
+  DEFAULT_FARM_COLOR,
+  filterFarms,
+  matchesGroupFilter,
+  resolveFarmColor,
+  UNGROUPED_GROUPS,
+} from './groups';
 import useFarms from './hooks/useFarms';
+import useFarmGroups from './hooks/useFarmGroups';
 import MapPicker from './components/MapPicker';
 import MapToolbar from './components/MapToolbar';
 import FarmFormDialog from './components/FarmFormDialog';
 import FarmLibraryDialog from './components/FarmLibraryDialog';
+import GroupFormDialog from './components/GroupFormDialog';
+import DeleteGroupDialog from './components/DeleteGroupDialog';
 import AnalysisPanel from './components/AnalysisPanel';
 import PreviewDialog from './components/PreviewDialog';
 import FarmContextMenu from './components/FarmContextMenu';
@@ -30,6 +41,10 @@ import type {
   Farm,
   FarmDetails,
   FarmDialogState,
+  FarmGroup,
+  FarmGroupDetails,
+  GroupDialogState,
+  GroupFilter,
   IndexName,
   IndexStats,
   LayerDefinition,
@@ -210,17 +225,39 @@ function renderLayerNat(
 }
 
 export default function App() {
-  const { farms, addFarm, updateFarm, deleteFarm, storageError } = useFarms();
+  const {
+    farms,
+    addFarm,
+    updateFarm,
+    deleteFarms,
+    assignGroup,
+    clearGroupMembership,
+    normalizeGroupMemberships,
+    storageError: farmStorageError,
+  } = useFarms();
+  const {
+    groups,
+    addGroup,
+    updateGroup,
+    deleteGroup,
+    ready: groupsReady,
+    storageError: groupStorageError,
+  } = useFarmGroups();
   const [selectedFarmId, setSelectedFarmId] = useState<string | null>(null);
   const [analysisFarmId, setAnalysisFarmId] = useState<string | null>(null);
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const [draft, setDraft] = useState<DraftFarm | null>(null);
   const [farmDialog, setFarmDialog] = useState<FarmDialogState | null>(null);
-  const [deleteCandidate, setDeleteCandidate] = useState<Farm | null>(null);
+  const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
+  const [deleteCandidates, setDeleteCandidates] = useState<Farm[]>([]);
+  const [deleteGroupCandidate, setDeleteGroupCandidate] = useState<FarmGroup | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ farmId: string; point: ScreenPoint } | null>(
     null,
   );
+  const [groupFilter, setGroupFilter] = useState<GroupFilter>(ALL_GROUPS);
+  const [bulkSelectedIds, setBulkSelectedIds] = useState<Set<string>>(() => new Set());
+  const [selectionMode, setSelectionMode] = useState(false);
   const [drawRequest, setDrawRequest] = useState(0);
   const [goTo, setGoTo] = useState<Coordinates | null>(null);
   const [coordsText, setCoordsText] = useState('');
@@ -242,9 +279,33 @@ export default function App() {
   const [tick, setTick] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
 
+  const groupById = useMemo(() => new Map(groups.map((group) => [group.id, group])), [groups]);
+  const visibleFarms = useMemo(() => filterFarms(farms, groupFilter), [farms, groupFilter]);
   const selectedFarm = farms.find((farm) => farm.id === selectedFarmId) || null;
   const analysisFarm = farms.find((farm) => farm.id === analysisFarmId) || null;
   const contextFarm = farms.find((farm) => farm.id === contextMenu?.farmId) || null;
+  const selectedFarmGroup = selectedFarm?.groupId
+    ? (groupById.get(selectedFarm.groupId) ?? null)
+    : null;
+  const analysisFarmGroup = analysisFarm?.groupId
+    ? (groupById.get(analysisFarm.groupId) ?? null)
+    : null;
+  const contextFarmGroup = contextFarm?.groupId
+    ? (groupById.get(contextFarm.groupId) ?? null)
+    : null;
+  const selectedFarmColor = selectedFarm
+    ? resolveFarmColor(selectedFarm, selectedFarmGroup)
+    : DEFAULT_FARM_COLOR;
+  const analysisFarmColor = analysisFarm
+    ? resolveFarmColor(analysisFarm, analysisFarmGroup)
+    : DEFAULT_FARM_COLOR;
+  const groupFilterName =
+    groupFilter === UNGROUPED_GROUPS
+      ? 'Ungrouped'
+      : (groupById.get(groupFilter)?.name ?? 'All farms');
+  const groupFilterColor =
+    groupFilter === UNGROUPED_GROUPS ? null : (groupById.get(groupFilter)?.color ?? null);
+  const storageError = [farmStorageError, groupStorageError].filter(Boolean).join(' ');
   const farm = analysisFarm;
   const polygon = analysisFarm?.polygon || null;
   const source = SOURCE_BY_KEY[sourceKey];
@@ -255,6 +316,45 @@ export default function App() {
       la = polygon.map((p) => p[1]);
     return [Math.min(...lo), Math.min(...la), Math.max(...lo), Math.max(...la)];
   }, [polygon]);
+
+  useEffect(() => {
+    if (!groupsReady) return;
+    normalizeGroupMemberships(groups.map((group) => group.id));
+  }, [groups, groupsReady]);
+
+  useEffect(() => {
+    if (groupFilter === ALL_GROUPS || groupFilter === UNGROUPED_GROUPS) return;
+    if (!groupById.has(groupFilter)) setGroupFilter(ALL_GROUPS);
+  }, [groupById, groupFilter]);
+
+  useEffect(() => {
+    if (!bulkSelectedIds.size) return;
+    const existing = new Set(farms.map((item) => item.id));
+    const next = new Set([...bulkSelectedIds].filter((id) => existing.has(id)));
+    if (next.size !== bulkSelectedIds.size) {
+      setBulkSelectedIds(next);
+      if (next.size === 1) setSelectedFarmId([...next][0]);
+      else if (next.size > 1) setSelectedFarmId(null);
+      if (!next.size) setSelectionMode(false);
+    }
+  }, [farms, bulkSelectedIds]);
+
+  useEffect(() => {
+    if (!bulkSelectedIds.size) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.querySelector('dialog[open]')) return;
+      setBulkSelectedIds(new Set());
+      setSelectionMode(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [bulkSelectedIds.size]);
+
+  function clearBulkSelection() {
+    setBulkSelectedIds(new Set());
+    setSelectionMode(false);
+  }
 
   function goToCoords() {
     const nums = coordsText
@@ -365,6 +465,8 @@ export default function App() {
   }
 
   function openAnalysis(nextFarm: Farm) {
+    setGroupFilter((current) => (matchesGroupFilter(nextFarm, current) ? current : ALL_GROUPS));
+    clearBulkSelection();
     setContextMenu(null);
     resetAnalysis();
     setSelectedFarmId(nextFarm.id);
@@ -374,10 +476,23 @@ export default function App() {
     setMapStatus('');
   }
 
+  function changeGroupFilter(next: GroupFilter) {
+    setContextMenu(null);
+    clearBulkSelection();
+    if (analysisOpen && analysisFarm && !matchesGroupFilter(analysisFarm, next)) {
+      setGroupFilter(ALL_GROUPS);
+      setMapStatus(`Showing all farms so ${analysisFarm.name} stays visible while analyzing.`);
+      return;
+    }
+    setGroupFilter(next);
+    if (selectedFarm && !matchesGroupFilter(selectedFarm, next)) setSelectedFarmId(null);
+  }
+
   function startDrawing() {
     setContextMenu(null);
     if (draft && !window.confirm('Replace the current unsaved area with a new drawing?')) return;
     if (analysisOpen) closeAnalysis();
+    clearBulkSelection();
     setLibraryOpen(false);
     setFarmDialog(null);
     setSelectedFarmId(null);
@@ -390,6 +505,7 @@ export default function App() {
 
   function handlePolygon(points: LngLat[]) {
     if (analysisOpen) closeAnalysis();
+    clearBulkSelection();
     const nextDraft = { id: createFarmId(), polygon: points };
     setDraft(nextDraft);
     setSelectedFarmId(null);
@@ -398,9 +514,62 @@ export default function App() {
   }
 
   function selectFarm(id: string) {
+    clearBulkSelection();
     setContextMenu(null);
     if (analysisOpen && id !== analysisFarmId) closeAnalysis();
     setSelectedFarmId(id);
+  }
+
+  function toggleBulkFarm(id: string) {
+    const next = new Set(bulkSelectedIds);
+    if (selectedFarmId) next.add(selectedFarmId);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setContextMenu(null);
+    if (!next.size) {
+      setSelectedFarmId(null);
+      setSelectionMode(false);
+    } else if (next.size === 1) {
+      const onlyId = [...next][0];
+      if (analysisOpen && onlyId !== analysisFarmId) closeAnalysis();
+      setSelectedFarmId(onlyId);
+    } else {
+      if (analysisOpen) closeAnalysis();
+      setSelectedFarmId(null);
+    }
+    setBulkSelectedIds(next);
+  }
+
+  function selectFarmsInBulk(ids: string[]) {
+    if (!ids.length) return;
+    setContextMenu(null);
+    if (ids.length === 1) {
+      if (analysisOpen && ids[0] !== analysisFarmId) closeAnalysis();
+      setSelectedFarmId(ids[0]);
+    } else {
+      if (analysisOpen) closeAnalysis();
+      setSelectedFarmId(null);
+    }
+    setSelectionMode(false);
+    setBulkSelectedIds(new Set(ids));
+  }
+
+  function toggleSelectionMode() {
+    const next = !selectionMode;
+    if (next) {
+      if (analysisOpen) closeAnalysis();
+      setSelectedFarmId(null);
+      setContextMenu(null);
+      setMapStatus(
+        'Tap farms on the map or select them in the library, then choose a bulk action.',
+      );
+    }
+    setSelectionMode(next);
+  }
+
+  function clearMapSelection() {
+    if (bulkSelectedIds.size) clearBulkSelection();
+    setSelectedFarmId(null);
   }
 
   function editFarm(nextFarm: Farm) {
@@ -412,8 +581,28 @@ export default function App() {
   function saveFarm(details: FarmDetails) {
     if (!farmDialog) return;
     if (farmDialog.mode === 'edit') {
+      const updated: Farm = {
+        ...farmDialog.farm,
+        ...details,
+        name: details.name.trim(),
+        owner: details.owner.trim(),
+        crop: details.crop.trim(),
+      };
       updateFarm(farmDialog.farm.id, details);
-      setMapStatus(`${details.name} was updated.`);
+      if (
+        (selectedFarmId === updated.id || analysisFarmId === updated.id) &&
+        !matchesGroupFilter(updated, groupFilter)
+      ) {
+        setGroupFilter(ALL_GROUPS);
+      } else if (
+        groupFilter !== ALL_GROUPS &&
+        !farms.some((item) =>
+          matchesGroupFilter(item.id === updated.id ? updated : item, groupFilter),
+        )
+      ) {
+        setGroupFilter(ALL_GROUPS);
+      }
+      setMapStatus(`${updated.name} was updated.`);
       setFarmDialog(null);
       return;
     }
@@ -422,18 +611,151 @@ export default function App() {
     setDraft(null);
     setSelectedFarmId(newFarm.id);
     setFarmDialog(null);
-    if (shouldAnalyze) openAnalysis(newFarm);
-    else setMapStatus(`${newFarm.name} was saved to your farm library.`);
+    if (shouldAnalyze) {
+      openAnalysis(newFarm);
+    } else {
+      setGroupFilter((current) => (matchesGroupFilter(newFarm, current) ? current : ALL_GROUPS));
+      setMapStatus(`${newFarm.name} was saved to your farm library.`);
+    }
+  }
+
+  function removeFarms(targets: Farm[], message?: string) {
+    if (!targets.length) return;
+    const ids = new Set(targets.map((target) => target.id));
+    deleteFarms(ids);
+    if (analysisFarmId && ids.has(analysisFarmId)) closeAnalysis();
+    if (farmDialog?.mode === 'edit' && ids.has(farmDialog.farm.id)) setFarmDialog(null);
+    if (contextMenu && ids.has(contextMenu.farmId)) setContextMenu(null);
+    const remainingBulk = [...bulkSelectedIds].filter((id) => !ids.has(id));
+    setBulkSelectedIds(new Set(remainingBulk));
+    if (remainingBulk.length === 1) setSelectedFarmId(remainingBulk[0]);
+    else if (remainingBulk.length > 1) setSelectedFarmId(null);
+    else if (selectedFarmId && ids.has(selectedFarmId)) setSelectedFarmId(null);
+    if (!remainingBulk.length) setSelectionMode(false);
+    setDeleteCandidates([]);
+    const remaining = farms.filter((item) => !ids.has(item.id));
+    if (
+      groupFilter !== ALL_GROUPS &&
+      !remaining.some((item) => matchesGroupFilter(item, groupFilter))
+    ) {
+      setGroupFilter(ALL_GROUPS);
+    }
+    setMapStatus(
+      message ??
+        (targets.length === 1
+          ? `${targets[0].name} was removed from this device.`
+          : `${targets.length} farms were removed from this device.`),
+    );
   }
 
   function removeFarm(nextFarm: Farm) {
-    setDeleteCandidate(null);
+    removeFarms([nextFarm]);
+  }
+
+  function confirmDeleteFarms() {
+    if (!deleteCandidates.length) return;
+    removeFarms(deleteCandidates);
+  }
+
+  function requestBulkDelete() {
+    const targets = farms.filter((item) => bulkSelectedIds.has(item.id));
+    if (targets.length) setDeleteCandidates(targets);
+  }
+
+  function saveGroup(details: FarmGroupDetails) {
+    if (!groupDialog) return;
+    if (groupDialog.mode === 'edit') {
+      updateGroup(groupDialog.group.id, details);
+      setMapStatus(`${details.name.trim()} was updated.`);
+      setGroupDialog(null);
+      return;
+    }
+    const group = addGroup(details);
+    const assigned = groupDialog.assignTo?.length ?? 0;
+    if (assigned) {
+      const ids = new Set(groupDialog.assignTo ?? []);
+      assignGroup(ids, group.id);
+      if (
+        groupFilter !== ALL_GROUPS &&
+        !farms.some((item) =>
+          matchesGroupFilter(ids.has(item.id) ? { ...item, groupId: group.id } : item, groupFilter),
+        )
+      ) {
+        setGroupFilter(ALL_GROUPS);
+      }
+      clearBulkSelection();
+      setMapStatus(`${assigned} farm${assigned === 1 ? '' : 's'} moved to ${group.name}.`);
+    } else {
+      setMapStatus(`${group.name} was created.`);
+    }
+    setGroupDialog(null);
+  }
+
+  function openNewGroup(assignTo: string[] | null = null) {
     setContextMenu(null);
-    deleteFarm(nextFarm.id);
-    if (analysisFarmId === nextFarm.id) closeAnalysis();
-    if (selectedFarmId === nextFarm.id) setSelectedFarmId(null);
-    if (farmDialog?.farm.id === nextFarm.id) setFarmDialog(null);
-    setMapStatus(`${nextFarm.name} was removed from this device.`);
+    setGroupDialog({ mode: 'add', assignTo });
+  }
+
+  function editGroup(group: FarmGroup) {
+    setGroupDialog({ mode: 'edit', group });
+  }
+
+  function requestDeleteGroupFromDialog() {
+    if (groupDialog?.mode !== 'edit') return;
+    setDeleteGroupCandidate(groupDialog.group);
+    setGroupDialog(null);
+  }
+
+  function confirmDeleteGroup(deleteMembers: boolean) {
+    const group = deleteGroupCandidate;
+    if (!group) return;
+    const members = farms.filter((item) => item.groupId === group.id);
+    setDeleteGroupCandidate(null);
+    if (deleteMembers && members.length) {
+      removeFarms(
+        members,
+        `${group.name} and ${members.length} farm${members.length === 1 ? '' : 's'} were deleted.`,
+      );
+    } else {
+      clearGroupMembership(group.id);
+      setMapStatus(
+        members.length
+          ? `${group.name} deleted; ${members.length} farm${members.length === 1 ? ' is' : 's are'} now ungrouped.`
+          : `${group.name} deleted.`,
+      );
+    }
+    deleteGroup(group.id);
+    if (groupFilter === group.id) setGroupFilter(ALL_GROUPS);
+  }
+
+  function bulkAssignGroup(groupId: string | null) {
+    const ids = [...bulkSelectedIds];
+    if (!ids.length) return;
+    const targets = new Set(ids);
+    const group = groupId ? (groupById.get(groupId) ?? null) : null;
+    assignGroup(ids, groupId);
+    if (
+      groupFilter !== ALL_GROUPS &&
+      !farms.some((item) =>
+        matchesGroupFilter(targets.has(item.id) ? { ...item, groupId } : item, groupFilter),
+      )
+    ) {
+      setGroupFilter(ALL_GROUPS);
+    }
+    clearBulkSelection();
+    const count = ids.length;
+    setMapStatus(
+      group
+        ? `${count} farm${count === 1 ? '' : 's'} moved to ${group.name}.`
+        : count === 1
+          ? '1 farm was removed from its group.'
+          : `${count} farms were removed from their group.`,
+    );
+  }
+
+  function newGroupForSelection() {
+    if (!bulkSelectedIds.size) return;
+    openNewGroup([...bulkSelectedIds]);
   }
 
   async function findScenes() {
@@ -639,6 +961,15 @@ export default function App() {
           name: farm.name.trim(),
           owner_or_manager: farm.owner.trim(),
           crop: farm.crop.trim(),
+          group: analysisFarmGroup
+            ? {
+                id: analysisFarmGroup.id,
+                name: analysisFarmGroup.name,
+                color: analysisFarmGroup.color,
+              }
+            : null,
+          color: farm.color,
+          display_color: analysisFarmColor,
         }
       : null,
     selected_layer: layer,
@@ -723,13 +1054,19 @@ export default function App() {
       <div className={`workspace${analysisOpen && analysisFarm ? ' analysis-active' : ''}`}>
         <main className="map-shell">
           <MapPicker
-            farms={farms}
+            farms={visibleFarms}
+            groups={groups}
             draft={draft}
             selectedFarmId={selectedFarmId}
+            bulkSelectedIds={bulkSelectedIds}
+            selectionMode={selectionMode}
             analysisOpen={analysisOpen}
+            filterKey={groupFilter}
             drawRequest={drawRequest}
             onPolygon={handlePolygon}
             onSelectFarm={selectFarm}
+            onToggleFarm={toggleBulkFarm}
+            onClearSelection={clearMapSelection}
             onFarmContextMenu={(farmId, point) => setContextMenu({ farmId, point })}
             goTo={goTo}
           />
@@ -758,16 +1095,30 @@ export default function App() {
               setMapStatus('Unsaved area discarded.');
             }}
             selectedFarm={analysisOpen ? null : selectedFarm}
+            selectedGroup={selectedFarmGroup}
+            selectedColor={selectedFarmColor}
             onEditSelected={() => {
               if (selectedFarm) editFarm(selectedFarm);
             }}
             onDeleteSelected={() => {
-              if (selectedFarm) setDeleteCandidate(selectedFarm);
+              if (selectedFarm) setDeleteCandidates([selectedFarm]);
             }}
             onAnalyzeSelected={() => {
               if (selectedFarm) openAnalysis(selectedFarm);
             }}
-            onDeselectSelected={() => setSelectedFarmId(null)}
+            onDeselectSelected={clearMapSelection}
+            groupFilter={groupFilter}
+            groupFilterName={groupFilterName}
+            groupFilterColor={groupFilterColor}
+            onClearGroupFilter={() => changeGroupFilter(ALL_GROUPS)}
+            selectionMode={selectionMode}
+            onToggleSelectionMode={toggleSelectionMode}
+            bulkSelectedCount={bulkSelectedIds.size}
+            groups={groups}
+            onBulkAssignGroup={bulkAssignGroup}
+            onBulkNewGroup={newGroupForSelection}
+            onBulkDelete={requestBulkDelete}
+            onClearBulkSelection={clearBulkSelection}
             mapStatus={mapStatus}
             storageError={storageError}
           />
@@ -776,6 +1127,8 @@ export default function App() {
         {analysisOpen && analysisFarm && (
           <AnalysisPanel
             farm={analysisFarm}
+            group={analysisFarmGroup}
+            color={analysisFarmColor}
             source={source}
             polygon={polygon}
             days={days}
@@ -822,7 +1175,10 @@ export default function App() {
             save(new Blob([await makeGeoTiff(data)], { type: 'image/tiff' }), `${stem}_bands.tif`)
           }
           onExportCsv={() =>
-            save(new Blob([makeCsv(data, 50000, farm)], { type: 'text/csv' }), `${stem}_pixels.csv`)
+            save(
+              new Blob([makeCsv(data, 50000, farm, analysisFarmGroup)], { type: 'text/csv' }),
+              `${stem}_pixels.csv`,
+            )
           }
           onExportMeta={() =>
             save(
@@ -837,6 +1193,7 @@ export default function App() {
       {contextFarm && contextMenu && (
         <FarmContextMenu
           farm={contextFarm}
+          group={contextFarmGroup}
           x={contextMenu.point.x}
           y={contextMenu.point.y}
           onAnalyze={() => openAnalysis(contextFarm)}
@@ -848,7 +1205,18 @@ export default function App() {
       <FarmLibraryDialog
         open={libraryOpen}
         farms={farms}
+        groups={groups}
+        groupFilter={groupFilter}
         selectedFarmId={selectedFarmId}
+        bulkSelectedIds={bulkSelectedIds}
+        onGroupFilterChange={changeGroupFilter}
+        onNewGroup={() => openNewGroup(null)}
+        onEditGroup={editGroup}
+        onToggleSelect={toggleBulkFarm}
+        onSelectAllShown={selectFarmsInBulk}
+        onClearSelection={clearBulkSelection}
+        onAssignGroup={bulkAssignGroup}
+        onBulkDelete={requestBulkDelete}
         onSelect={(nextFarm) => {
           selectFarm(nextFarm.id);
           setLibraryOpen(false);
@@ -861,18 +1229,39 @@ export default function App() {
       />
       <FarmFormDialog
         dialog={farmDialog}
+        groups={groups}
         onSave={saveFarm}
         onDelete={() => {
-          if (farmDialog?.mode === 'edit') setDeleteCandidate(farmDialog.farm);
+          if (farmDialog?.mode === 'edit') setDeleteCandidates([farmDialog.farm]);
         }}
         onClose={() => setFarmDialog(null)}
       />
+      <GroupFormDialog
+        dialog={groupDialog}
+        groups={groups}
+        memberCount={
+          groupDialog?.mode === 'edit'
+            ? farms.filter((item) => item.groupId === groupDialog.group.id).length
+            : 0
+        }
+        onSave={saveGroup}
+        onDelete={requestDeleteGroupFromDialog}
+        onClose={() => setGroupDialog(null)}
+      />
       <DeleteFarmDialog
-        farm={deleteCandidate}
-        onConfirm={() => {
-          if (deleteCandidate) removeFarm(deleteCandidate);
-        }}
-        onClose={() => setDeleteCandidate(null)}
+        farms={deleteCandidates}
+        onConfirm={confirmDeleteFarms}
+        onClose={() => setDeleteCandidates([])}
+      />
+      <DeleteGroupDialog
+        group={deleteGroupCandidate}
+        members={
+          deleteGroupCandidate
+            ? farms.filter((item) => item.groupId === deleteGroupCandidate.id)
+            : []
+        }
+        onConfirm={confirmDeleteGroup}
+        onClose={() => setDeleteGroupCandidate(null)}
       />
     </div>
   );

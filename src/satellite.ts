@@ -1,7 +1,16 @@
 import { fromUrl, writeArrayBuffer } from 'geotiff';
 import type { GeoTIFFImage, TypedArray, TypedArrayArrayWithDimensions } from 'geotiff';
 import proj4 from 'proj4';
-import type { BandName, Bbox, Farm, IndexName, LngLat, SceneData, SceneItem } from './types';
+import type {
+  BandName,
+  Bbox,
+  Farm,
+  FarmGroup,
+  IndexName,
+  LngLat,
+  SceneData,
+  SceneItem,
+} from './types';
 import { SOURCE_BY_KEY } from './sources';
 import type { SourceKey } from './sources';
 
@@ -337,14 +346,23 @@ export async function makeGeoTiff(data: SceneData): Promise<ArrayBuffer> {
   }) as ArrayBuffer;
 }
 
-export function makeCsv(data: SceneData, maxRows = 50000, farm: Farm | null = null): string {
+export function makeCsv(
+  data: SceneData,
+  maxRows = 50000,
+  farm: Farm | null = null,
+  group: FarmGroup | null = null,
+): string {
   const names = layerNames(data);
   const total = data.valid.reduce((a, b) => a + b, 0);
   const step = Math.max(1, Math.ceil(total / maxRows));
   const inv = proj4(data.def, 'EPSG:4326');
   const csvCell = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
-  const identityColumns = farm ? ['farm_id', 'farm_name', 'owner_or_manager', 'crop'] : [];
-  const identityValues = farm ? [farm.id, farm.name, farm.owner, farm.crop].map(csvCell) : [];
+  const identityColumns = farm
+    ? ['farm_id', 'farm_name', 'owner_or_manager', 'crop', 'group_id', 'group_name']
+    : [];
+  const identityValues = farm
+    ? [farm.id, farm.name, farm.owner, farm.crop, group?.id ?? '', group?.name ?? ''].map(csvCell)
+    : [];
   const rows = [[...identityColumns, 'lon', 'lat', 'x_utm', 'y_utm', ...names].join(',')];
   let seen = 0;
   for (let j = 0; j < data.H; j++)
@@ -398,7 +416,7 @@ export function makeMeta(
           'float32 surface reflectance 0-1 = DN * STAC asset raster scale + offset, clipped at 0. Earth Search supplies scale 0.0001 and offset -0.1 for processing baseline 04.00+ (including Collection 1 reprocessed scenes), falling back to the acquisition-date baseline rule when absent. Index bands are unitless ratios. Nodata = -9999.',
         ai_png:
           'uint8 RGB of one layer, faithful display rendering (no sharpening): true color = per-band 2nd-98th percentile stretch of valid pixels, gamma 0.8, saturation x1.12; index layers = documented fixed ramp/range below. Nodata pixels are transparent. Resized smoothly to <=1024 px longest edge. Suitable as VLM input as-is.',
-        csv: 'One row per valid pixel: farm identity columns when assigned, then lon, lat, x_utm, y_utm, and geotiff_band_order columns (4 decimal places).',
+        csv: 'One row per valid pixel: farm and group identity columns when assigned, then lon, lat, x_utm, y_utm, and geotiff_band_order columns (4 decimal places).',
       },
       ...extra,
       polygon_lng_lat: polygon,
