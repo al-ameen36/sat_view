@@ -144,21 +144,125 @@ button:disabled {
   color: var(--muted);
   font-size: 12px;
 }
-.local-note,
-.source-badge {
+.local-note {
   display: inline-flex;
   align-items: center;
   gap: 7px;
 }
+.source-selector {
+  position: relative;
+}
 .source-badge {
-  padding: 7px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 10px;
   color: var(--text);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.02em;
+  cursor: pointer;
   background: var(--surface-raised);
   border: 1px solid var(--line);
   border-radius: 6px;
+  transition:
+    border-color 160ms var(--ease),
+    background 160ms var(--ease),
+    box-shadow 160ms var(--ease);
+}
+.source-badge:hover:not(:disabled) {
+  background: var(--surface-soft);
+  border-color: var(--line-strong);
+}
+.source-badge:focus-visible {
+  outline: none;
+  border-color: rgba(201, 239, 124, 0.45);
+  box-shadow: 0 0 0 3px rgba(201, 239, 124, 0.09);
+}
+.source-badge[aria-expanded='true'] {
+  border-color: rgba(201, 239, 124, 0.45);
+  box-shadow: 0 0 0 3px rgba(201, 239, 124, 0.09);
+}
+.source-badge:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+.source-badge > span {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.source-badge svg {
+  flex: 0 0 auto;
+  color: var(--muted);
+  transition: transform 160ms var(--ease);
+}
+.source-badge[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.source-selector-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 7px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 264px;
+  max-width: calc(100vw - 24px);
+  padding: 6px;
+  background: rgba(15, 20, 17, 0.98);
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  box-shadow: 0 16px 45px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(18px);
+  animation: enter 140ms var(--ease);
+}
+.source-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 10px;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+}
+.source-option:hover {
+  background: var(--surface-soft);
+}
+.source-option:focus-visible {
+  outline: none;
+  background: var(--surface-soft);
+  box-shadow: inset 0 0 0 1px rgba(201, 239, 124, 0.4);
+}
+.source-option[aria-selected='true'] {
+  background: var(--accent-soft);
+}
+.source-option > svg {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+.source-option-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.source-option-copy strong {
+  font-size: 11px;
+  font-weight: 600;
+}
+.source-option-copy small {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.35;
 }
 .source-badge i,
 .quality-label > span,
@@ -340,12 +444,23 @@ button:disabled {
   background: rgba(255, 255, 255, 0.07);
   border-radius: 4px;
 }
-.map-status {
+.map-activity-stack {
   position: absolute;
   z-index: 840;
   top: 72px;
+  right: 18px;
   left: 76px;
-  max-width: min(530px, calc(100% - 94px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.map-activity-stack > * {
+  pointer-events: auto;
+}
+.map-status {
+  width: fit-content;
+  max-width: min(530px, 100%);
   padding: 9px 12px;
   color: var(--muted);
   font-size: 10px;
@@ -365,31 +480,33 @@ button:disabled {
   margin-top: 4px;
   color: var(--muted);
 }
-.draft-actions {
-  position: absolute;
-  z-index: 850;
-  top: 74px;
-  right: 18px;
-  left: 76px;
+.draft-actions,
+.selected-farm-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   padding: 10px 11px;
   background: rgba(15, 20, 17, 0.94);
-  border: 1px solid rgba(242, 201, 109, 0.28);
+  border: 1px solid var(--line-strong);
   border-radius: 10px;
   box-shadow: 0 10px 35px rgba(0, 0, 0, 0.25);
   backdrop-filter: blur(14px);
   animation: enter 180ms var(--ease);
 }
-.draft-identity {
+.draft-actions {
+  border-color: rgba(242, 201, 109, 0.28);
+}
+.selected-farm-actions {
+  border-color: rgba(201, 239, 124, 0.26);
+}
+.map-strip-identity {
   display: flex;
   align-items: center;
   gap: 9px;
   min-width: 0;
 }
-.draft-identity > span {
+.map-strip-identity > span {
   display: grid;
   place-items: center;
   width: 31px;
@@ -399,87 +516,63 @@ button:disabled {
   background: rgba(242, 201, 109, 0.1);
   border-radius: 6px;
 }
-.draft-identity div {
+.selected-farm-actions .map-strip-identity > span {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.map-strip-identity div {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
-.draft-identity strong {
+.map-strip-identity strong {
+  overflow: hidden;
   font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.draft-identity small {
+.selected-farm-actions .map-strip-identity strong {
+  font-size: 12px;
+}
+.map-strip-identity small {
   overflow: hidden;
   color: var(--amber);
   font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
   font-size: 8px;
+  white-space: nowrap;
   text-overflow: ellipsis;
 }
-.draft-buttons {
+.selected-farm-actions .map-strip-identity small {
+  color: var(--muted);
+}
+.map-strip-buttons {
   display: flex;
+  align-items: center;
   gap: 7px;
 }
-.draft-buttons .button {
+.map-strip-buttons .button {
   min-height: 34px;
   padding: 0 11px;
   font-size: 10px;
 }
-.selected-farm-card {
-  position: absolute;
-  z-index: 850;
-  bottom: 20px;
-  left: 18px;
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  width: min(590px, calc(100% - 36px));
-  padding: 12px;
-  background: rgba(14, 19, 16, 0.93);
-  border: 1px solid rgba(201, 239, 124, 0.24);
-  border-radius: 11px;
-  box-shadow: 0 12px 38px rgba(0, 0, 0, 0.28);
-  backdrop-filter: blur(16px);
-  animation: enter 180ms var(--ease);
+.strip-delete-action {
+  color: var(--error);
 }
-.selected-farm-icon {
-  display: grid;
-  place-items: center;
-  width: 37px;
-  height: 37px;
+.strip-delete-action:not(:disabled):hover {
+  color: var(--error);
+  background: var(--error-soft);
+  border-color: rgba(242, 163, 148, 0.28);
+}
+.strip-dismiss {
+  width: 34px;
+  height: 34px;
   flex: 0 0 auto;
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-radius: 8px;
+  color: var(--subtle);
 }
-.selected-farm-info {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.selected-farm-info strong,
-.selected-farm-info small {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.selected-farm-info strong {
-  font-size: 14px;
-  font-weight: 600;
-}
-.selected-farm-info small {
-  color: var(--muted);
-  font-size: 9px;
-}
-.selected-farm-card > .button {
-  min-height: 37px;
-  flex: 0 0 auto;
-  font-size: 10px;
-}
-.selected-farm-card > .icon-button {
-  flex: 0 0 auto;
-  color: var(--muted);
+.strip-dismiss:hover {
+  color: var(--text);
+  background: var(--surface-soft);
 }
 
 /* Farm context menu */
@@ -629,13 +722,6 @@ button:disabled {
 }
 
 /* Farm dialogs */
-.card-delete-action {
-  color: var(--subtle);
-}
-.card-delete-action:hover {
-  color: var(--error);
-  background: var(--error-soft);
-}
 .farm-modal-delete {
   margin-right: auto;
 }
@@ -2366,31 +2452,39 @@ input[type='number']::-webkit-outer-spin-button {
   .map-toolbar-actions .button {
     flex: 1;
   }
-  .map-status {
+  .map-activity-stack {
     top: 113px;
     right: 12px;
     left: 62px;
+    gap: 7px;
+  }
+  .map-status {
+    width: 100%;
     max-width: none;
   }
-  .draft-actions {
-    top: 113px;
-    right: 12px;
-    left: 62px;
+  .draft-actions,
+  .selected-farm-actions {
     flex-direction: column;
     align-items: stretch;
     gap: 9px;
   }
-  .draft-buttons {
+  .selected-farm-actions {
+    position: relative;
+  }
+  .selected-farm-actions .map-strip-identity {
+    padding-right: 34px;
+  }
+  .selected-farm-actions .strip-dismiss {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+  }
+  .map-strip-buttons {
     flex-wrap: wrap;
   }
-  .draft-buttons .button {
+  .map-strip-buttons .button {
     flex: 1;
     white-space: nowrap;
-  }
-  .selected-farm-card {
-    bottom: 14px;
-    left: 12px;
-    width: calc(100% - 24px);
   }
   .farm-context-menu {
     top: auto !important;
@@ -2616,8 +2710,12 @@ input[type='number']::-webkit-outer-spin-button {
     gap: 8px;
   }
   .source-badge {
-    padding: 6px 8px;
+    min-height: 30px;
+    padding: 0 8px;
     font-size: 9px;
+  }
+  .source-badge > span {
+    max-width: 112px;
   }
   .brand-type strong {
     font-size: 17px;

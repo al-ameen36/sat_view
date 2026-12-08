@@ -2,6 +2,8 @@ import { fromUrl, writeArrayBuffer } from 'geotiff';
 import type { GeoTIFFImage, TypedArray, TypedArrayArrayWithDimensions } from 'geotiff';
 import proj4 from 'proj4';
 import type { BandName, Bbox, Farm, IndexName, LngLat, SceneData, SceneItem } from './types';
+import { SOURCE_BY_KEY } from './sources';
+import type { SourceKey } from './sources';
 
 const STAC = 'https://earth-search.aws.element84.com/v1/search';
 const MAX_PIXELS = 2048;
@@ -49,6 +51,7 @@ async function stacQuery(
   end: string,
   query: number | null,
   limit: number,
+  collection: string,
 ): Promise<SceneItem[]> {
   const { features } = await withRetry(
     async () => {
@@ -56,7 +59,7 @@ async function stacQuery(
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          collections: ['sentinel-2-l2a'],
+          collections: [collection],
           bbox,
           datetime: `${start}T00:00:00Z/${end}T23:59:59Z`,
           limit,
@@ -87,8 +90,16 @@ export async function searchScenes(
   start: string,
   end: string,
   maxCloud: number,
+  sourceKey: SourceKey,
 ): Promise<SceneItem[]> {
-  const features = await stacQuery(bbox, start, end, maxCloud, 100);
+  const features = await stacQuery(
+    bbox,
+    start,
+    end,
+    maxCloud,
+    100,
+    SOURCE_BY_KEY[sourceKey].collection,
+  );
   return features
     .map((feature) => ({ feature, coverage: coverageOf(feature.bbox, bbox) }))
     .filter((result) => result.coverage > 0)
@@ -99,8 +110,16 @@ export async function probeClearest(
   bbox: Bbox,
   start: string,
   end: string,
+  sourceKey: SourceKey,
 ): Promise<SceneItem | null> {
-  const features = await stacQuery(bbox, start, end, null, 200);
+  const features = await stacQuery(
+    bbox,
+    start,
+    end,
+    null,
+    200,
+    SOURCE_BY_KEY[sourceKey].collection,
+  );
   if (!features.length) return null;
   return features.reduce((a, b) =>
     a.properties['eo:cloud_cover'] <= b.properties['eo:cloud_cover'] ? a : b,
@@ -240,11 +259,14 @@ export async function loadScene(item: SceneItem, polygon: LngLat[]): Promise<Sce
   const scl = raw.pop();
   if (!scl) throw new Error('The scene classification band is unavailable.');
 
-  const off = item.properties.datetime >= '2022-01-25' ? -0.1 : 0;
+  const off =
+    item.assets.blue['raster:bands']?.[0]?.offset ??
+    (item.properties.datetime >= '2022-01-25' ? -0.1 : 0);
+  const scale = item.assets.blue['raster:bands']?.[0]?.scale ?? 1e-4;
   const bands = {} as SceneData['bands'];
   (Object.keys(BANDS) as BandName[]).forEach((name, i) => {
     const out = new Float32Array(W * H);
-    for (let p = 0; p < out.length; p++) out[p] = Math.max(0, raw[i][p] * 1e-4 + off);
+    for (let p = 0; p < out.length; p++) out[p] = Math.max(0, raw[i][p] * scale + off);
     bands[name] = out;
   });
 
@@ -352,11 +374,14 @@ export function makeCsv(data: SceneData, maxRows = 50000, farm: Farm | null = nu
 export function makeMeta(
   data: SceneData,
   polygon: LngLat[],
+  sourceKey: SourceKey,
   extra: Record<string, unknown> = {},
 ): string {
+  const source = SOURCE_BY_KEY[sourceKey];
   return JSON.stringify(
     {
-      source: 'Sentinel-2 L2A via Earth Search (AWS), ESA/Copernicus',
+      source: source.metaLabel,
+      collection: source.collection,
       scene_id: data.item.id,
       acquired: data.item.properties.datetime,
       scene_cloud_cover_pct: data.item.properties['eo:cloud_cover'],
@@ -370,7 +395,7 @@ export function makeMeta(
         'outside polygon, or SCL class is nodata/saturated/cloud shadow/cloud/cirrus/snow',
       normalization: {
         geotiff:
-          'float32 surface reflectance 0-1 = DN * 1e-4, minus 0.1 for scenes acquired >= 2022-01-25 (post-baseline offset); clipped at 0. Index bands are unitless ratios. Nodata = -9999.',
+          'float32 surface reflectance 0-1 = DN * STAC asset raster scale + offset, clipped at 0. Earth Search supplies scale 0.0001 and offset -0.1 for processing baseline 04.00+ (including Collection 1 reprocessed scenes), falling back to the acquisition-date baseline rule when absent. Index bands are unitless ratios. Nodata = -9999.',
         ai_png:
           'uint8 RGB of one layer, faithful display rendering (no sharpening): true color = per-band 2nd-98th percentile stretch of valid pixels, gamma 0.8, saturation x1.12; index layers = documented fixed ramp/range below. Nodata pixels are transparent. Resized smoothly to <=1024 px longest edge. Suitable as VLM input as-is.',
         csv: 'One row per valid pixel: farm identity columns when assigned, then lon, lat, x_utm, y_utm, and geotiff_band_order columns (4 decimal places).',

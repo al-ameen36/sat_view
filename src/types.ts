@@ -31,6 +31,11 @@ export interface ScreenPoint {
 
 export interface SceneAsset {
   href: string;
+  'raster:bands'?: Array<{
+    scale?: number;
+    offset?: number;
+    nodata?: number;
+  }>;
 }
 
 export interface SceneProperties {

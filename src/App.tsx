@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pencil, Satellite, ScanLine, Sprout, Trash2 } from 'lucide-react';
+import { Satellite } from 'lucide-react';
 import {
   searchScenes,
   probeClearest,
@@ -19,6 +19,9 @@ import AnalysisPanel from './components/AnalysisPanel';
 import PreviewDialog from './components/PreviewDialog';
 import FarmContextMenu from './components/FarmContextMenu';
 import DeleteFarmDialog from './components/DeleteFarmDialog';
+import SourceSelector from './components/SourceSelector';
+import { DEFAULT_SOURCE_KEY, isSourceKey, SOURCE_BY_KEY } from './sources';
+import type { SourceKey } from './sources';
 import type {
   Bbox,
   ChannelStretch,
@@ -100,6 +103,15 @@ function colorAt(ramp: RampName, t: number): number[] {
   return stops[i].map((v, k) => Math.round(v + (stops[i + 1][k] - v) * f));
 }
 const ymd = (date: Date): string => date.toISOString().slice(0, 10);
+const SOURCE_STORAGE_KEY = 'farmsat.source.v1';
+function readSourceKey(): SourceKey {
+  try {
+    const stored = localStorage.getItem(SOURCE_STORAGE_KEY);
+    return stored && isSourceKey(stored) ? stored : DEFAULT_SOURCE_KEY;
+  } catch {
+    return DEFAULT_SOURCE_KEY;
+  }
+}
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 const fetchWithTimeout = (url: string, ms: number): Promise<Response> => {
@@ -216,6 +228,7 @@ export default function App() {
   const [locating, setLocating] = useState(false);
   const [days, setDays] = useState(90);
   const [maxCloud, setMaxCloud] = useState(60);
+  const [sourceKey, setSourceKey] = useState<SourceKey>(readSourceKey);
   const [scenes, setScenes] = useState<SceneItem[]>([]);
   const [sceneId, setSceneId] = useState('');
   const [data, setData] = useState<SceneData | null>(null);
@@ -234,6 +247,7 @@ export default function App() {
   const contextFarm = farms.find((farm) => farm.id === contextMenu?.farmId) || null;
   const farm = analysisFarm;
   const polygon = analysisFarm?.polygon || null;
+  const source = SOURCE_BY_KEY[sourceKey];
 
   const bbox = useMemo<Bbox | null>(() => {
     if (!polygon) return null;
@@ -333,6 +347,23 @@ export default function App() {
     resetAnalysis();
   }
 
+  function changeSource(nextKey: SourceKey) {
+    if (nextKey === sourceKey) return;
+    const nextSource = SOURCE_BY_KEY[nextKey];
+    setSourceKey(nextKey);
+    try {
+      localStorage.setItem(SOURCE_STORAGE_KEY, nextKey);
+    } catch {
+      // The source still applies for this session when storage is unavailable.
+    }
+    if (analysisOpen) {
+      resetAnalysis();
+      setStatus(`${nextSource.label} selected. Find scenes again for this farm.`);
+    } else {
+      setMapStatus(`Imagery source set to ${nextSource.label}.`);
+    }
+  }
+
   function openAnalysis(nextFarm: Farm) {
     setContextMenu(null);
     resetAnalysis();
@@ -416,14 +447,14 @@ export default function App() {
     setScenes([]);
     setSceneId('');
     try {
-      setStatus('Searching for Sentinel-2 scenes…');
+      setStatus(`Searching for ${source.label} scenes…`);
       const end = new Date(),
         start = new Date(Date.now() - days * 864e5);
       const from = ymd(start),
         to = ymd(end);
-      const found = await searchScenes(bbox, from, to, maxCloud);
+      const found = await searchScenes(bbox, from, to, maxCloud, sourceKey);
       if (!found.length) {
-        const cl = await probeClearest(bbox, from, to);
+        const cl = await probeClearest(bbox, from, to, sourceKey);
         if (cl) {
           const c = Math.round(cl.properties['eo:cloud_cover']);
           throw new Error(
@@ -433,7 +464,7 @@ export default function App() {
           );
         }
         throw new Error(
-          `No Sentinel-2 scenes cover this area between ${from} and ${to}. Extend Look back.`,
+          `No ${source.label} scenes cover this area between ${from} and ${to}. Extend Look back.`,
         );
       }
       setStatus('Scoring cloud cover over your farm…');
@@ -661,7 +692,9 @@ export default function App() {
         if (!blob) return;
         save(blob, `${stem}_${layer}_ai1024.png`);
         save(
-          new Blob([makeMeta(data, polygon, metaExtra())], { type: 'application/json' }),
+          new Blob([makeMeta(data, polygon, sourceKey, metaExtra())], {
+            type: 'application/json',
+          }),
           `${stem}_meta.json`,
         );
       });
@@ -683,10 +716,7 @@ export default function App() {
           </span>
         </div>
         <div className="topbar-meta">
-          <span className="source-badge">
-            <i />
-            Sentinel-2 L2A
-          </span>
+          <SourceSelector value={sourceKey} onChange={changeSource} disabled={busy} />
         </div>
       </header>
 
@@ -727,51 +757,26 @@ export default function App() {
               setFarmDialog(null);
               setMapStatus('Unsaved area discarded.');
             }}
+            selectedFarm={analysisOpen ? null : selectedFarm}
+            onEditSelected={() => {
+              if (selectedFarm) editFarm(selectedFarm);
+            }}
+            onDeleteSelected={() => {
+              if (selectedFarm) setDeleteCandidate(selectedFarm);
+            }}
+            onAnalyzeSelected={() => {
+              if (selectedFarm) openAnalysis(selectedFarm);
+            }}
+            onDeselectSelected={() => setSelectedFarmId(null)}
             mapStatus={mapStatus}
             storageError={storageError}
           />
-
-          {selectedFarm && !analysisOpen && (
-            <div className="selected-farm-card">
-              <span className="selected-farm-icon">
-                <Sprout size={19} />
-              </span>
-              <div className="selected-farm-info">
-                <span className="eyebrow">SELECTED FARM</span>
-                <strong>{selectedFarm.name}</strong>
-                <small>
-                  {selectedFarm.id} ·{' '}
-                  {[selectedFarm.crop, selectedFarm.owner].filter(Boolean).join(' · ') ||
-                    'No additional details'}
-                </small>
-              </div>
-              <button
-                className="icon-button"
-                onClick={() => editFarm(selectedFarm)}
-                aria-label={`Edit ${selectedFarm.name}`}
-                title="Edit farm"
-              >
-                <Pencil size={16} />
-              </button>
-              <button className="button primary" onClick={() => openAnalysis(selectedFarm)}>
-                <ScanLine size={15} />
-                Analyze farm
-              </button>
-              <button
-                className="icon-button card-delete-action"
-                onClick={() => setDeleteCandidate(selectedFarm)}
-                aria-label={`Delete ${selectedFarm.name}`}
-                title="Delete farm"
-              >
-                <Trash2 size={16} />
-              </button>
-            </div>
-          )}
         </main>
 
         {analysisOpen && analysisFarm && (
           <AnalysisPanel
             farm={analysisFarm}
+            source={source}
             polygon={polygon}
             days={days}
             setDays={setDays}
@@ -799,6 +804,7 @@ export default function App() {
           onClose={() => setPreviewOpen(false)}
           farm={farm}
           data={data}
+          source={source}
           layers={LAYERS}
           ramps={RAMPS}
           layer={layer}
@@ -820,7 +826,9 @@ export default function App() {
           }
           onExportMeta={() =>
             save(
-              new Blob([makeMeta(data, polygon, metaExtra())], { type: 'application/json' }),
+              new Blob([makeMeta(data, polygon, sourceKey, metaExtra())], {
+                type: 'application/json',
+              }),
               `${stem}_meta.json`,
             )
           }

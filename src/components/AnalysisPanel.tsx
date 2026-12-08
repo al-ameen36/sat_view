@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { Farm, LngLat, SceneData, SceneItem } from '../types';
+import type { SatelliteSource } from '../sources';
 
 interface StepHeadingProps {
   id: string;
@@ -41,6 +42,7 @@ function StepHeading({ id, number, title, subtitle, active, complete }: StepHead
 
 interface AnalysisPanelProps {
   farm: Farm;
+  source: SatelliteSource;
   polygon: LngLat[] | null;
   days: number;
   setDays: Dispatch<SetStateAction<number>>;
@@ -62,6 +64,7 @@ interface AnalysisPanelProps {
 
 export default function AnalysisPanel({
   farm,
+  source,
   polygon,
   days,
   setDays,
@@ -285,7 +288,7 @@ export default function AnalysisPanel({
           Processed locally in your browser
         </span>
         <span>
-          Sentinel-2 L2A <i /> 10 m resolution
+          {source.label} <i /> {source.resolutionM} m resolution
         </span>
       </footer>
     </aside>

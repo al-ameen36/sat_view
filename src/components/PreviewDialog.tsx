@@ -25,12 +25,14 @@ import type {
   RampName,
   SceneData,
 } from '../types';
+import type { SatelliteSource } from '../sources';
 
 interface PreviewDialogProps {
   open: boolean;
   onClose: () => void;
   farm: Farm;
   data: SceneData;
+  source: SatelliteSource;
   layers: LayerDefinition[];
   ramps: Record<RampName, string[]>;
   layer: LayerKey;
@@ -61,6 +63,7 @@ export default function PreviewDialog({
   onClose,
   farm,
   data,
+  source,
   layers,
   ramps,
   layer,
@@ -120,7 +123,10 @@ export default function PreviewDialog({
                 FARM ANALYSIS · {data.item.properties.datetime.slice(0, 10)}
               </span>
               <h2 id="analysis-title">
-                {farm?.name.trim() || 'Untitled farm'} <span>/ {farm?.id} · Sentinel-2 L2A</span>
+                {farm?.name.trim() || 'Untitled farm'}{' '}
+                <span>
+                  / {farm?.id} · {source.label}
+                </span>
               </h2>
             </div>
           </div>
