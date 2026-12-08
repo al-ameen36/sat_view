@@ -24,11 +24,6 @@ export interface Coordinates {
   lng: number;
 }
 
-export interface LocatedCoordinates extends Coordinates {
-  approximate: boolean;
-  label?: string;
-}
-
 export interface SceneAsset {
   href: string;
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import 'leaflet-draw/dist/leaflet.draw.css';
-import type { Coordinates, DraftFarm, Farm, LngLat, LocatedCoordinates } from '../types';
+import type { Coordinates, DraftFarm, Farm, LngLat } from '../types';
 
 interface MapPickerProps {
   farms: Farm[];
@@ -13,15 +13,7 @@ interface MapPickerProps {
   onPolygon: (polygon: LngLat[]) => void;
   onSelectFarm: (id: string) => void;
   goTo: Coordinates | null;
-  onLocated: (coordinates: LocatedCoordinates) => void;
-  onLocateError: (message: string) => void;
 }
-
-const fetchWithTimeout = (url: string, ms: number): Promise<Response> => {
-  const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), ms);
-  return fetch(url, { signal: ctl.signal }).finally(() => clearTimeout(t));
-};
 
 const tooltipOptions: L.TooltipOptions = {
   permanent: true,
@@ -69,8 +61,6 @@ export default function MapPicker({
   onPolygon,
   onSelectFarm,
   goTo,
-  onLocated,
-  onLocateError,
 }: MapPickerProps) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.DrawMap | null>(null);
@@ -82,16 +72,12 @@ export default function MapPicker({
   const goToRef = useRef(goTo);
   const onPolygonRef = useRef(onPolygon);
   const onSelectFarmRef = useRef(onSelectFarm);
-  const onLocatedRef = useRef(onLocated);
-  const onLocateErrorRef = useRef(onLocateError);
   const drawRequestRef = useRef(drawRequest);
   const syncMapRef = useRef<(() => void) | null>(null);
 
   goToRef.current = goTo;
   onPolygonRef.current = onPolygon;
   onSelectFarmRef.current = onSelectFarm;
-  onLocatedRef.current = onLocated;
-  onLocateErrorRef.current = onLocateError;
 
   syncMapRef.current = () => {
     const savedGroup = savedGroupRef.current;
@@ -175,94 +161,10 @@ export default function MapPicker({
           className: 'leaflet-div-icon leaflet-editing-icon field-vertex',
         }),
       };
-      const drawOptions: L.Control.DrawOptions = {
-        polygon: polygonOptions,
-        polyline: false,
-        rectangle: false,
-        circle: false,
-        marker: false,
-        circlemarker: false,
-      };
-      map.addControl(new L.Control.Draw({ draw: drawOptions }));
       drawHandlerRef.current = new L.Draw.Polygon(map, polygonOptions);
       syncMapRef.current?.();
       if (drawRequestRef.current > 0) drawHandlerRef.current.enable();
 
-      const Locate = L.Control.extend({
-        options: { position: 'topleft' },
-        onAdd() {
-          const bar = L.DomUtil.create('div', 'leaflet-bar locate-control');
-          const a = L.DomUtil.create('a', 'locate-me');
-          a.href = '#';
-          a.title = 'My location';
-          a.setAttribute('role', 'button');
-          a.setAttribute('aria-label', 'Use my location');
-          a.innerHTML =
-            '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">' +
-            '<circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/>' +
-            '<circle cx="12" cy="12" r="1.25" fill="currentColor"/>' +
-            '<path d="M12 2v3M12 19v3M2 12h3M19 12h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
-          bar.appendChild(a);
-          let pending = false;
-          const settle = () => {
-            pending = false;
-            a.classList.remove('locating');
-          };
-          const clean = (message: unknown) => (message || '').toString().trim().replace(/\.+$/, '');
-          const ipFallback = async () => {
-            try {
-              const res = await fetchWithTimeout('https://ipinfo.io/json', 8000);
-              if (!res.ok) throw new Error(String(res.status));
-              const j = await res.json();
-              const m = /([\d.]+),([\d.-]+)/.exec(j.loc || '');
-              if (!m) throw new Error('no location data');
-              const label =
-                [j.city, j.region].filter(Boolean).join(', ') || `lat ${m[1]}, lng ${m[2]}`;
-              onLocatedRef.current({ lat: +m[1], lng: +m[2], approximate: true, label });
-            } catch {
-              onLocateErrorRef.current('IP location lookup failed. Enter coordinates instead.');
-            }
-          };
-          L.DomEvent.disableClickPropagation(bar);
-          L.DomEvent.on(a, 'click', (event) => {
-            L.DomEvent.preventDefault(event);
-            if (pending) return;
-            pending = true;
-            a.classList.add('locating');
-            map?.locate({
-              setView: true,
-              maxZoom: 16,
-              enableHighAccuracy: false,
-              timeout: 10000,
-              maximumAge: 60000,
-            });
-          });
-          map?.on('locationfound', (event: L.LocationEvent) => {
-            settle();
-            onLocatedRef.current({
-              lat: event.latlng.lat,
-              lng: event.latlng.lng,
-              approximate: false,
-            });
-          });
-          map?.on('locationerror', (event: L.ErrorEvent) => {
-            settle();
-            const msg = clean(event.message);
-            if (/denied|not allowed/i.test(msg)) {
-              onLocateErrorRef.current(
-                'you denied the permission prompt. Enable location for this site.',
-              );
-              return;
-            }
-            onLocateErrorRef.current(
-              `the browser's location provider returned "${msg || 'an error'}". Trying an approximate IP location…`,
-            );
-            ipFallback();
-          });
-          return bar;
-        },
-      });
-      map.addControl(new Locate());
       map.on(L.Draw.Event.CREATED, (event: L.LeafletEvent) => {
         const layer = (event as L.DrawEvents.Created).layer as L.Polygon;
         const points = layer.getLatLngs()[0] as L.LatLng[];

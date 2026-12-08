@@ -268,10 +268,29 @@ button:disabled {
   box-shadow: 0 8px 26px rgba(0, 0, 0, 0.2);
   backdrop-filter: blur(14px);
 }
-.map-coordinate-search > svg {
+.coordinate-locate-button {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  width: 43px;
   flex: 0 0 auto;
-  margin-left: 13px;
-  color: var(--subtle);
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  background: rgba(201, 239, 124, 0.07);
+  border: 0;
+  border-right: 1px solid var(--line-strong);
+  border-radius: 8px 0 0 8px;
+  transition:
+    background 150ms var(--ease),
+    color 150ms var(--ease);
+}
+.coordinate-locate-button:hover:not(:disabled) {
+  color: var(--accent-hover);
+  background: rgba(201, 239, 124, 0.14);
+}
+.coordinate-locate-button:focus-visible {
+  outline-offset: -3px;
 }
 .map-coordinate-search input {
   height: 42px;
@@ -297,10 +316,12 @@ button:disabled {
 .map-toolbar-actions {
   display: flex;
   gap: 8px;
-  margin-left: auto;
+  margin-left: 0;
 }
 .map-tool-button {
+  min-width: 120px;
   min-height: 44px;
+  padding: 0 14px;
   background: rgba(21, 27, 23, 0.94);
   box-shadow: 0 8px 26px rgba(0, 0, 0, 0.18);
   backdrop-filter: blur(14px);

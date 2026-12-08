@@ -99,6 +99,11 @@ function colorAt(ramp: RampName, t: number): number[] {
 const ymd = (date: Date): string => date.toISOString().slice(0, 10);
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+const fetchWithTimeout = (url: string, ms: number): Promise<Response> => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  return fetch(url, { signal: controller.signal }).finally(() => clearTimeout(timer));
+};
 const save = (blob: Blob, name: string): void => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -201,6 +206,7 @@ export default function App() {
   const [goTo, setGoTo] = useState<Coordinates | null>(null);
   const [coordsText, setCoordsText] = useState('');
   const [mapStatus, setMapStatus] = useState('');
+  const [locating, setLocating] = useState(false);
   const [days, setDays] = useState(90);
   const [maxCloud, setMaxCloud] = useState(60);
   const [scenes, setScenes] = useState<SceneItem[]>([]);
@@ -245,6 +251,59 @@ export default function App() {
     setGoTo({ lat, lng });
     setMapStatus(
       `View moved to ${lat.toFixed(5)}, ${lng.toFixed(5)}. Draw a farm or choose a saved farm to continue.`,
+    );
+  }
+
+  async function locateByIp() {
+    try {
+      const response = await fetchWithTimeout('https://ipinfo.io/json', 8000);
+      if (!response.ok) throw new Error(`IP location failed (${response.status})`);
+      const result = (await response.json()) as { loc?: string; city?: string; region?: string };
+      const match = /(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/.exec(result.loc || '');
+      if (!match) throw new Error('No coordinates were returned.');
+      const lat = Number(match[1]),
+        lng = Number(match[2]);
+      setGoTo({ lat, lng });
+      const label = [result.city, result.region].filter(Boolean).join(', ') || `${lat}, ${lng}`;
+      setMapStatus(
+        `Approximate location from network IP (${label}) — coarse accuracy; zoom in or draw the farm.`,
+      );
+    } catch (error) {
+      setMapStatus(`Location unavailable — ${errorMessage(error)}. Enter coordinates instead.`);
+    } finally {
+      setLocating(false);
+    }
+  }
+
+  function locateMe() {
+    if (locating) return;
+    setLocating(true);
+    setMapStatus('Finding your location…');
+    if (!navigator.geolocation) {
+      setMapStatus('Browser geolocation is unavailable. Trying an approximate IP location…');
+      void locateByIp();
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const lat = position.coords.latitude,
+          lng = position.coords.longitude;
+        setGoTo({ lat, lng });
+        setMapStatus(`Moved to your location (${lat.toFixed(5)}, ${lng.toFixed(5)}).`);
+        setLocating(false);
+      },
+      (error) => {
+        if (error.code === error.PERMISSION_DENIED) {
+          setMapStatus(
+            'Location unavailable — permission denied. Enable location for this site or enter coordinates.',
+          );
+          setLocating(false);
+          return;
+        }
+        setMapStatus('Browser location failed. Trying an approximate IP location…');
+        void locateByIp();
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
     );
   }
 
@@ -628,20 +687,13 @@ export default function App() {
             onPolygon={handlePolygon}
             onSelectFarm={selectFarm}
             goTo={goTo}
-            onLocated={(c) => {
-              setGoTo({ lat: c.lat, lng: c.lng });
-              setMapStatus(
-                c.approximate
-                  ? `Approximate location from network IP (${c.label}) — coarse accuracy; zoom in or draw the farm.`
-                  : `Moved to your location (${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}).`,
-              );
-            }}
-            onLocateError={(message) => setMapStatus(`Location unavailable — ${message}`)}
           />
           <MapToolbar
             coordsText={coordsText}
             setCoordsText={setCoordsText}
             onGoTo={goToCoords}
+            onLocate={locateMe}
+            locating={locating}
             farmCount={farms.length}
             onOpenFarms={() => setLibraryOpen(true)}
             onAddFarm={startDrawing}

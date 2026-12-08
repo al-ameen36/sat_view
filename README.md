@@ -7,7 +7,7 @@ No backend, no API key, no build-and-deploy dance — `npm run dev` and it runs.
 ## Features
 
 - **Go-to-coordinates** — type `lat, lng` and the map centers on it (Google Maps convention: latitude first).
-- **My location** — locate button in the top-left control cluster. Uses the browser's native geolocation (needs a secure context: `localhost` or HTTPS); if that's unavailable, it falls back to an **approximate network-IP lookup** (ipinfo.io, no account, shown clearly as approximate, fires only when native geolocation errors).
+- **My location** — use the location button inside the coordinates field. Native browser geolocation requires a secure context (`localhost` or HTTPS); other failures fall back to a clearly identified approximate IP lookup.
 - **Farm-first map** — the full map is the default workspace; the analysis side panel appears only when you explicitly analyze a farm.
 - **Draw and identify your farm** — outline a polygon on the satellite basemap (Esri World Imagery), then add a required farm name plus optional owner/manager and crop. Dismissing the prompt leaves an unsaved draft; choosing **Analyze area** brings the prompt back before continuing.
 - **Persistent farm library** — farm boundaries and identities are stored in browser localStorage, survive reloads, and can be searched, selected, edited, analyzed, or deleted. Every farm receives a stable ID shown on the map and included in filenames, CSV rows, and metadata.

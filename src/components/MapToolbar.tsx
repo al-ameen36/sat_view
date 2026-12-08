@@ -1,11 +1,22 @@
 import type { Dispatch, SetStateAction } from 'react';
-import { ArrowRight, FolderOpen, LocateFixed, Plus, ScanLine, Sprout, Trash2 } from 'lucide-react';
+import {
+  ArrowRight,
+  FolderOpen,
+  LoaderCircle,
+  LocateFixed,
+  Plus,
+  ScanLine,
+  Sprout,
+  Trash2,
+} from 'lucide-react';
 import type { DraftFarm } from '../types';
 
 interface MapToolbarProps {
   coordsText: string;
   setCoordsText: Dispatch<SetStateAction<string>>;
   onGoTo: () => void;
+  onLocate: () => void;
+  locating: boolean;
   farmCount: number;
   onOpenFarms: () => void;
   onAddFarm: () => void;
@@ -21,6 +32,8 @@ export default function MapToolbar({
   coordsText,
   setCoordsText,
   onGoTo,
+  onLocate,
+  locating,
   farmCount,
   onOpenFarms,
   onAddFarm,
@@ -41,7 +54,16 @@ export default function MapToolbar({
             onGoTo();
           }}
         >
-          <LocateFixed size={17} aria-hidden="true" />
+          <button
+            type="button"
+            className="coordinate-locate-button"
+            onClick={onLocate}
+            disabled={locating}
+            aria-label="Use my location"
+            title="Use my location"
+          >
+            {locating ? <LoaderCircle className="spin" size={17} /> : <LocateFixed size={17} />}
+          </button>
           <label className="sr-only" htmlFor="map-coordinates">
             Go to coordinates
           </label>
